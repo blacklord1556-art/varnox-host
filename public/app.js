@@ -1,0 +1,697 @@
+// Varnox Host frontend — plain JS, every call goes to the real /api backend.
+// No demo login, no fake data: if the backend is down, the UI shows the error.
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => document.querySelectorAll(s);
+let token = localStorage.getItem('varnox_token') || null;
+let user = null;
+let bots = [];
+let apps = [];
+let appFilter = 'all';
+let selectedPack = null;
+let logsTimer = null;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'));
+  return data;
+}
+
+function show(view) {
+  ['landing', 'login', 'dash'].forEach((v) => $('#view-' + v).classList.toggle('hidden', v !== view));
+  window.scrollTo(0, 0);
+}
+function showPage(page) {
+  ['overview', 'deploy', 'apps', 'addbot', 'minibot', 'purchase', 'contact', 'logs', 'admin'].forEach((p) => {
+    const el = $('#page-' + p);
+    if (el) el.classList.toggle('hidden', p !== page);
+  });
+  $$('.bottom-nav button[data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
+  closeDrawer();
+  if (page === 'overview') loadOverview();
+  if (page === 'deploy') loadBots();
+  if (page === 'apps') loadApps();
+  if (page === 'purchase') loadPacks();
+  if (page === 'admin') loadAdmin();
+}
+function openDrawer() { $('#drawer').classList.add('open'); $('#scrim').classList.remove('hidden'); }
+function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.add('hidden'); }
+
+document.addEventListener('click', (e) => {
+  const nav = e.target.closest('[data-nav]');
+  if (nav) { e.preventDefault(); show(nav.dataset.nav === 'login' ? 'login' : 'landing'); return; }
+  const page = e.target.closest('[data-page]');
+  if (page) { e.preventDefault(); showPage(page.dataset.page); }
+});
+$('#menu-btn').addEventListener('click', openDrawer);
+$('#scrim').addEventListener('click', closeDrawer);
+$('#nav-redeem').addEventListener('click', () => { showPage('overview'); setTimeout(() => $('#redeem-code').focus(), 50); });
+
+$('#toggle-pw').addEventListener('click', () => {
+  const pw = $('#password');
+  pw.type = pw.type === 'password' ? 'text' : 'password';
+  $('#toggle-pw').textContent = pw.type === 'password' ? 'Show password' : 'Hide password';
+});
+
+$('#auth-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = $('#email').value.trim();
+  const password = $('#password').value;
+  const err = $('#auth-error');
+  err.classList.add('hidden');
+  $('#auth-submit').disabled = true;
+  try {
+    // Try login first; if no account exists, register with the same details.
+    let data;
+    try { data = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }); }
+    catch (loginErr) {
+      if (/No account found/.test(loginErr.message)) {
+        data = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) });
+      } else throw loginErr;
+    }
+    token = data.token; user = data.user;
+    localStorage.setItem('varnox_token', token);
+    enterDashboard();
+  } catch (e2) {
+    err.textContent = e2.message; err.classList.remove('hidden');
+  } finally { $('#auth-submit').disabled = false; }
+});
+
+$('#logout-btn').addEventListener('click', () => {
+  token = null; user = null;
+  localStorage.removeItem('varnox_token');
+  closeDrawer(); show('landing');
+});
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+async function enterDashboard() {
+  show('dash');
+  try {
+    const me = await api('/api/me');
+    user = me.user;
+  } catch (_e) { /* token may be stale; overview will surface it */ }
+  if (user) {
+    $('#greeting').textContent = greeting() + ', ' + user.email.split('@')[0];
+    $('#avatar').textContent = (user.email[0] || 'b').toLowerCase();
+    // Admin link is visible ONLY to admins (role comes from /api/me JWT).
+    const isAdmin = user.role === 'admin' || user.is_admin === 1;
+    $('#admin-drawer-link').classList.toggle('hidden', !isAdmin);
+    $('#admin-drawer-heading').classList.toggle('hidden', !isAdmin);
+  }
+  showPage('overview');
+}
+
+async function loadOverview() {
+  try {
+    const d = await api('/api/overview');
+    user = d.user;
+    $('#stat-active').textContent = d.activeApps;
+    $('#stat-coins').textContent = d.user.coins;
+    $('#stat-expiring').textContent = d.expiringSoon;
+    $('#stat-total').textContent = d.totalDeploys;
+    $('#coin-balance').textContent = d.user.coins;
+    $('#purchase-balance').textContent = d.user.coins;
+    $('#daily-status').textContent = d.canClaimDaily ? 'Daily claim available!' : 'Daily claim already used — come back tomorrow.';
+    $('#claim-btn').disabled = !d.canClaimDaily;
+    const a = await api('/api/apps');
+    apps = a.apps;
+    $('#apps-count').textContent = apps.length;
+    $('#overview-apps').innerHTML = apps.length === 0
+      ? '<div class="card"><p class="muted">No apps deployed yet — Click ‘Deploy New’ below to deploy your first bot.</p></div>'
+      : apps.slice(0, 3).map((x) => `<div class="card"><b>${x.appName}</b> <span class="muted">· ${x.botName} · ${x.status}</span></div>`).join('');
+  } catch (e) {
+    $('#overview-apps').innerHTML = '<div class="error">' + e.message + '</div>';
+  }
+}
+
+$('#claim-btn').addEventListener('click', async () => {
+  const msg = $('#coin-msg'); msg.innerHTML = '';
+  try {
+    const d = await api('/api/coins/claim', { method: 'POST', body: '{}' });
+    msg.innerHTML = '<div class="success">Claimed +' + d.claimed + ' coins. Balance: ' + d.coins + '</div>';
+    loadOverview();
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+
+$('#redeem-btn').addEventListener('click', async () => {
+  const code = $('#redeem-code').value.trim();
+  const msg = $('#coin-msg'); msg.innerHTML = '';
+  try {
+    const d = await api('/api/coins/redeem', { method: 'POST', body: JSON.stringify({ code }) });
+    msg.innerHTML = '<div class="success">Redeemed +' + d.redeemed + ' coins. Balance: ' + d.coins + '</div>';
+    $('#redeem-code').value = '';
+    loadOverview();
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+
+async function loadBots() {
+  try {
+    const d = await api('/api/bots');
+    bots = d.bots;
+    renderBots('');
+  } catch (e) {
+    $('#bot-list').innerHTML = '<div class="error">' + e.message + '</div>';
+  }
+}
+$('#bot-search').addEventListener('input', (e) => renderBots(e.target.value.toLowerCase()));
+
+function renderBots(q) {
+  const list = bots.filter((b) => (b.name + ' ' + b.version).toLowerCase().includes(q));
+  $('#bot-list').innerHTML = list.length === 0 ? '<p class="muted">No bots match that search.</p>' : list.map((b) => `
+    <div class="bot">
+      <h3>${b.name}</h3><div class="ver">${b.version}</div>
+      <p>${b.description}</p>
+      <div class="row"><span class="muted" style="font-size:12px">${(b.priceCoins != null ? b.priceCoins : 30)} coins / ${(b.durationDays != null ? b.durationDays : 30)} days · ${b.engine || 'docker'}</span>
+      <button class="btn" onclick="openConfigure('${b.id}')">Deploy</button></div>
+    </div>`).join('');
+}
+
+window.openConfigure = function (botId) {
+  const b = bots.find((x) => x.id === botId);
+  if (!b) return;
+  const has = (f) => b.fields.includes(f);
+  $('#configure-wrap').innerHTML = `
+    <div class="card" id="configure-card">
+      <h2>Configure ${b.name}</h2><p class="muted">Bot Config</p>
+      <form id="deploy-form">
+        <label>App Name</label>
+        <input name="appName" placeholder="my-bot" required>
+        <p class="muted" style="font-size:12px;margin-top:4px">Name your bot (lowercase, no spaces)</p>
+        <label>Session ID</label>
+        <input name="sessionId" placeholder="${b.sessionPrefix}..." required>
+        <p class="muted" style="font-size:12px;margin-top:4px">Paste your session ID from the pair site</p>
+        <label>Command Prefix</label>
+        <input name="prefix" placeholder="." value=".">
+        <p class="muted" style="font-size:12px;margin-top:4px">Default prefix for bot commands</p>
+        ${has('ownerNumber') ? '<label>Owner Number</label><input name="ownerNumber" placeholder="2547XXXXXXXX"><p class="muted" style="font-size:12px;margin-top:4px">Your WhatsApp number with country code</p>' : ''}
+        ${has('autoReadStatus') ? '<label><input type="checkbox" name="autoReadStatus" checked style="width:auto"> Auto Read Status</label><label><input type="checkbox" name="autoViewStatus" checked style="width:auto"> Auto View Status</label>' : ''}
+        <p style="color:#d9822b;font-weight:700;margin-top:14px">COST: ${(b.priceCoins != null ? b.priceCoins : 30)} COINS / ${(b.durationDays != null ? b.durationDays : 30)} DAYS</p>
+        <div style="height:12px"></div>
+        <button class="btn btn-green btn-block" type="submit">Deploy Now</button>
+        <button class="btn btn-ghost btn-block" type="button" onclick="document.getElementById('configure-wrap').innerHTML=''">Change</button>
+        <div id="deploy-msg"></div>
+      </form>
+    </div>`;
+  document.getElementById('configure-card').scrollIntoView({ behavior: 'smooth' });
+  $('#deploy-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const msg = $('#deploy-msg'); msg.innerHTML = '<p class="muted">Deploying… this can take a minute while the bot is installed.</p>';
+    try {
+      const d = await api('/api/deploy', {
+        method: 'POST',
+        body: JSON.stringify({
+          botId: b.id,
+          appName: fd.get('appName'),
+          sessionId: fd.get('sessionId'),
+          prefix: fd.get('prefix') || '.',
+          ownerNumber: fd.get('ownerNumber') || '',
+          autoReadStatus: !!fd.get('autoReadStatus'),
+          autoViewStatus: !!fd.get('autoViewStatus'),
+        }),
+      });
+      msg.innerHTML = '<div class="success">Deployed! ' + d.app.appName + ' is ' + d.app.status + '. Balance: ' + d.coins + ' coins.</div>';
+      setTimeout(() => showPage('apps'), 800);
+    } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+  });
+};
+
+async function loadApps() {
+  try {
+    const d = await api('/api/apps');
+    apps = d.apps;
+    renderApps();
+  } catch (e) { $('#apps-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+$('#app-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  appFilter = b.dataset.filter;
+  $$('#app-tabs button').forEach((x) => x.classList.toggle('active', x === b));
+  renderApps();
+});
+function renderApps() {
+  const list = apps.filter((a) => appFilter === 'all' || a.status === appFilter);
+  $('#apps-list').innerHTML = list.length === 0
+    ? `<div class="card" style="text-align:center;padding:32px 20px"><p style="font-size:28px">🖥️</p><p><b>No apps deployed yet</b></p><p class="muted">Deploy your first bot and it will show up here.</p><div style="height:12px"></div><button class="btn btn-green" data-page="deploy">Deploy Now</button></div>`
+    : list.map((a) => `
+    <div class="bot">
+      <h3>${a.appName}</h3><div class="ver">${a.botName} · ${a.status} · worker: ${a.workerName || 'local'} · ${a.pricePaidCoins != null ? a.pricePaidCoins : 30} coins paid / ${a.durationDays != null ? a.durationDays : 30} days · expires ${new Date(a.expiresAt).toLocaleDateString()}</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button class="btn" onclick="appAction(${a.id},'start')">Start</button>
+        <button class="btn" onclick="appAction(${a.id},'stop')">Stop</button>
+        <button class="btn" onclick="appAction(${a.id},'restart')">Restart</button>
+        <button class="btn" onclick="openLogs(${a.id})">Logs</button>
+        <button class="btn" onclick="renewApp(${a.id}, ${a.pricePaidCoins != null ? a.pricePaidCoins : 30}, ${a.durationDays != null ? a.durationDays : 30})">Renew (${a.pricePaidCoins != null ? a.pricePaidCoins : 30})</button>
+        <button class="btn btn-red" onclick="deleteApp(${a.id})">Delete</button>
+      </div>
+      <div id="app-msg-${a.id}"></div>
+    </div>`).join('');
+}
+window.appAction = async function (id, action) {
+  try {
+    await api('/api/apps/' + id + '/' + action, { method: 'POST', body: '{}' });
+    loadApps();
+  } catch (e) { alert(e.message); }
+};
+window.renewApp = async function (id, price, days) {
+  price = price != null ? price : 30; days = days != null ? days : 30;
+  if (!confirm('Renew this app for ' + days + ' more days? It costs ' + price + ' coins.')) return;
+  try { await api('/api/apps/' + id + '/renew', { method: 'POST', body: '{}' }); loadApps(); }
+  catch (e) { alert(e.message); }
+};
+window.deleteApp = async function (id) {
+  if (!confirm('Delete this app? The bot will be stopped and removed.')) return;
+  try { await api('/api/apps/' + id, { method: 'DELETE' }); loadApps(); }
+  catch (e) { alert(e.message); }
+};
+
+async function fetchLogs(id) {
+  try {
+    const d = await api('/api/apps/' + id + '/logs?lines=200');
+    $('#logs-box').textContent = d.logs || '(no logs yet)';
+    $('#logs-box').scrollTop = $('#logs-box').scrollHeight;
+  } catch (e) { $('#logs-box').textContent = 'Could not load logs: ' + e.message; }
+}
+window.openLogs = function (id) {
+  const a = apps.find((x) => x.id === id);
+  showPage('logs');
+  $('#logs-title').textContent = 'Logs — ' + (a ? a.appName : id);
+  $('#logs-sub').textContent = a ? a.botName + ' · ' + a.status : '';
+  fetchLogs(id);
+  clearInterval(logsTimer);
+  logsTimer = setInterval(() => fetchLogs(id), 5000);
+  $('#logs-refresh').onclick = () => fetchLogs(id);
+};
+
+async function loadPacks() {
+  try {
+    const d = await api('/api/coins/packs');
+    $('#packs').innerHTML = d.packs.map((p) => `
+      <div class="bot" onclick="selectPack(${p.coins}, this)" style="cursor:pointer">
+        <div class="row"><h3>${p.coins} Coins ${p.popular ? '· POPULAR' : ''}</h3><b>KSh ${p.priceKsh}</b></div>
+        <p>${p.label}${p.saveKsh ? ' · Save KSh ' + p.saveKsh : ''}</p>
+      </div>`).join('');
+  } catch (e) { $('#packs').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+window.selectPack = function (coins, el) {
+  selectedPack = coins;
+  $$('#packs .bot').forEach((x) => x.style.borderColor = '#1e293b');
+  el.style.borderColor = '#2ecc71';
+};
+$('#pay-btn').addEventListener('click', async () => {
+  const msg = $('#pay-msg'); msg.innerHTML = '';
+  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  try {
+    const d = await api('/api/coins/purchase', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone: $('#mpesa-phone').value.trim() }) });
+    msg.innerHTML = '<div class="success">Order #' + d.orderId + ' saved as pending. ' + (d.mpesa && d.mpesa.message ? d.mpesa.message : '') + '</div>';
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+
+$('#addbot-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const msg = $('#addbot-msg'); msg.innerHTML = '';
+  try {
+    await api('/api/add-bot', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });
+    msg.innerHTML = '<div class="success">Submitted. All bots are reviewed before listing.</div>';
+    e.target.reset();
+  } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+});
+
+$('#minibot-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const d = await api('/api/minibot', { method: 'POST', body: JSON.stringify({ botName: fd.get('botName') }) });
+    $('#minibot-result').innerHTML = '<div class="pair">' + d.pairCode + '</div><p class="muted" style="text-align:center;font-size:12px">Expires ' + new Date(d.expiresAt).toLocaleTimeString() + '. ' + d.note + '</p>';
+  } catch (err) { $('#minibot-result').innerHTML = '<div class="error">' + err.message + '</div>'; }
+});
+
+$('#contact-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const msg = $('#contact-msg'); msg.innerHTML = '';
+  try {
+    await api('/api/contact', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });
+    msg.innerHTML = '<div class="success">Message saved. We will get back to you.</div>';
+    e.target.reset();
+  } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+});
+
+// --- Admin (visible only when the logged-in user is an admin) ---------------
+let adminUsers = [];
+let adminCodes = [];
+let adminTab = 'bots';
+
+function adminApi(path, opts = {}) { return api('/api/admin' + path, opts); }
+function showAdminTab(tab) {
+  adminTab = tab;
+  ['bots', 'users', 'codes', 'deployments', 'workers'].forEach((t) => {
+    $('#atab-' + t).classList.toggle('hidden', t !== tab);
+  });
+  $$('#admin-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.atab === tab));
+  if (tab === 'bots') loadAdminBots();
+  if (tab === 'users') { loadAdminUsers(); loadAdminTxns(); }
+  if (tab === 'codes') loadAdminCodes();
+  if (tab === 'deployments') loadAdminDeployments();
+  if (tab === 'workers') loadAdminWorkers();
+}
+$('#admin-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  showAdminTab(b.dataset.atab);
+});
+
+async function loadAdmin() {
+  try {
+    const d = await adminApi('/overview');
+    $('#admin-overview').innerHTML = '<div class="stats">' +
+      '<div class="stat"><div class="lbl">Users</div><div class="val">' + d.users + '</div></div>' +
+      '<div class="stat"><div class="lbl">Bots</div><div class="val">' + d.bots + '</div></div>' +
+      '<div class="stat"><div class="lbl">Active Deployments</div><div class="val">' + d.activeDeployments + '</div></div>' +
+      '<div class="stat"><div class="lbl">Coins in circulation</div><div class="val">' + d.coinsInCirculation + '</div></div></div>' +
+      '<p class="muted" style="font-size:12px">Total deployments: ' + d.totalDeployments + ' · Pending bot submissions: ' + d.pendingBotSubmissions + '</p>';
+  } catch (e) {
+    $('#admin-overview').innerHTML = '<div class="error">' + e.message + '</div>';
+  }
+  showAdminTab(adminTab);
+}
+
+async function loadAdminBots() {
+  try {
+    const d = await adminApi('/bots');
+    $('#admin-bot-list').innerHTML = d.bots.map((b) => `
+      <div class="bot"><h3>${b.name}</h3><div class="ver">${b.version} · ${b.sessionPrefix || ''}</div>
+      <p>${b.description}</p><p class="muted" style="font-size:12px">${(b.priceCoins != null ? b.priceCoins : 30)} coins / ${(b.durationDays != null ? b.durationDays : 30)} days · ${b.startCommand || 'node .'} · ${b.memoryMb != null ? b.memoryMb : 512} MB · ${b.engine || 'docker'}</p><p class="muted" style="font-size:12px;word-break:break-all">${b.repoUrl}</p>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button class="btn" onclick="editAdminBot('${b.id}')">Edit</button>
+        <button class="btn btn-red" onclick="deleteAdminBot('${b.id}','${b.name}')">Delete</button>
+      </div></div>`).join('') || '<p class="muted">No bots yet. Add the first one above.</p>';
+  } catch (e) { $('#admin-bot-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+window.editAdminBot = async function (id) {
+  try {
+    const d = await adminApi('/bots');
+    const b = d.bots.find((x) => x.id === id); if (!b) return;
+    const f = $('#admin-bot-form');
+    f.name.value = b.name; f.version.value = b.version; f.description.value = b.description;
+    f.repoUrl.value = b.repoUrl; f.sessionPrefix.value = b.sessionPrefix || '';
+    f.needsOwnerNumber.checked = !!b.needsOwnerNumber; f.hasToggles.checked = !!b.hasToggles;
+    if (f.priceCoins) f.priceCoins.value = b.priceCoins != null ? b.priceCoins : 30;
+    if (f.durationDays) f.durationDays.value = b.durationDays != null ? b.durationDays : 30;
+    if (f.startCommand) f.startCommand.value = b.startCommand || 'node .';
+    if (f.memoryMb) f.memoryMb.value = b.memoryMb != null ? b.memoryMb : 512;
+    if (f.engine) f.engine.value = b.engine || 'docker';
+    if (f.runEnv) f.runEnv.value = b.runEnv && Object.keys(b.runEnv).length ? Object.entries(b.runEnv).map(([k, v]) => k + '=' + v).join('\n') : '';
+    $('#admin-bot-edit-id').value = id;
+    $('#admin-bot-submit').textContent = 'Save Changes';
+    $('#admin-bot-cancel').classList.remove('hidden');
+    f.scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { $('#admin-bot-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+$('#admin-bot-cancel').addEventListener('click', () => {
+  $('#admin-bot-form').reset(); $('#admin-bot-edit-id').value = '';
+  $('#admin-bot-submit').textContent = 'Add Bot'; $('#admin-bot-cancel').classList.add('hidden');
+});
+window.deleteAdminBot = async function (id, name) {
+  if (!confirm('Delete ' + name + '? This is blocked if it has active deployments.')) return;
+  try { await adminApi('/bots/' + id, { method: 'DELETE' }); loadAdminBots(); }
+  catch (e) { $('#admin-bot-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+$('#admin-bot-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const msg = $('#admin-bot-msg'); msg.innerHTML = '';
+  const editId = fd.get('editId');
+  const body = {
+    name: fd.get('name'), version: fd.get('version'), description: fd.get('description'),
+    repoUrl: fd.get('repoUrl'), sessionPrefix: fd.get('sessionPrefix') || '',
+    needsOwnerNumber: !!fd.get('needsOwnerNumber'), hasToggles: !!fd.get('hasToggles'),
+    priceCoins: Number(fd.get('priceCoins')), durationDays: Number(fd.get('durationDays')),
+    startCommand: fd.get('startCommand') || 'node .',
+    memoryMb: Number(fd.get('memoryMb')), engine: fd.get('engine') || 'docker',
+    runEnv: fd.get('runEnv') || '',
+  };
+  try {
+    if (editId) {
+      await adminApi('/bots/' + editId, { method: 'PUT', body: JSON.stringify(body) });
+      msg.innerHTML = '<div class="success">Bot updated.</div>';
+    } else {
+      const d = await adminApi('/bots', { method: 'POST', body: JSON.stringify(body) });
+      msg.innerHTML = '<div class="success">Bot added: ' + d.bot.name + ' — it now appears in the Deploy catalog.</div>';
+    }
+    e.target.reset(); $('#admin-bot-edit-id').value = '';
+    $('#admin-bot-submit').textContent = 'Add Bot'; $('#admin-bot-cancel').classList.add('hidden');
+    loadAdminBots();
+  } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+});
+
+async function loadAdminUsers() {
+  const q = $('#admin-user-search').value.trim();
+  try {
+    const d = await adminApi('/users' + (q ? '?search=' + encodeURIComponent(q) : ''));
+    adminUsers = d.users;
+    $('#admin-user-list').innerHTML = adminUsers.map((u) => `
+      <div class="bot"><h3>${u.email}</h3><div class="ver">${u.role}${u.activeApps ? ' · ' + u.activeApps + ' active app(s)' : ''} · joined ${new Date(u.createdAt).toLocaleDateString()}</div>
+      <p><b>${u.coins} coins</b></p>
+      <div class="row" style="flex-wrap:wrap;gap:6px">
+        <input type="number" id="coins-amt-${u.id}" placeholder="Amount (+/-)" style="max-width:130px">
+        <input type="text" id="coins-reason-${u.id}" placeholder="Reason" style="max-width:160px">
+        <button class="btn btn-green" onclick="giveCoins(${u.id})">Give / Take Coins</button>
+        <button class="btn" onclick="giveCodeForUser(${u.id}, '${u.email}')">Give a redeem code</button>
+      </div>
+      <div id="user-msg-${u.id}"></div>
+      <div id="user-code-${u.id}"></div>
+      </div>`).join('') || '<p class="muted">No users match that search.</p>';
+  } catch (e) { $('#admin-user-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+$('#admin-user-search').addEventListener('input', () => loadAdminUsers());
+window.giveCoins = async function (userId) {
+  const amount = Number(document.getElementById('coins-amt-' + userId).value);
+  const reason = document.getElementById('coins-reason-' + userId).value;
+  const msg = document.getElementById('user-msg-' + userId);
+  try {
+    const d = await adminApi('/users/' + userId + '/coins', { method: 'POST', body: JSON.stringify({ amount, reason }) });
+    msg.innerHTML = '<div class="success">' + (amount > 0 ? 'Gave +' : 'Took ') + amount + ' coins. New balance: ' + d.user.coins + '</div>';
+    loadAdminUsers(); loadAdminTxns();
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+// Give a redeem code to one user: creates a code (auto-generated, 30 coins,
+// single use, note = that user) and shows it to copy/share with them.
+window.giveCodeForUser = async function (userId, email) {
+  const out = document.getElementById('user-code-' + userId);
+  const coins = Number(prompt('How many coins should the redeem code be worth?', '30') || '30');
+  if (!coins || coins <= 0) return;
+  try {
+    const d = await adminApi('/coins/redeem-codes/for-user', {
+      method: 'POST', body: JSON.stringify({ userId, coins, maxUses: 1 }),
+    });
+    out.innerHTML = '<div class="success">Code for ' + email + ': <b>' + d.code + '</b> (' + d.coins + ' coins, single use). ' +
+      '<button class="btn" onclick="navigator.clipboard.writeText(\'' + d.code + '\')">Copy code</button></div>';
+    loadAdminCodes();
+  } catch (e) { out.innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+async function loadAdminTxns() {
+  try {
+    const d = await adminApi('/coins/transactions');
+    $('#admin-txns').innerHTML = d.transactions.length === 0 ? '<p class="muted">No coin transactions yet.</p>' : d.transactions.slice(0, 20).map((t) =>
+      `<div class="bot" style="padding:10px 14px"><b>${t.amount > 0 ? '+' : ''}${t.amount} coins</b> → ${t.user_email} <span class="muted">by ${t.admin_email} · ${t.reason} · ${new Date(t.created_at).toLocaleString()}</span></div>`).join('');
+  } catch (e) { $('#admin-txns').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+
+async function loadAdminCodes() {
+  try {
+    const d = await adminApi('/coins/redeem-codes');
+    const r = await adminApi('/coins/redemptions');
+    adminCodes = d.codes;
+    const byCode = {};
+    r.redemptions.forEach((x) => { (byCode[x.code] = byCode[x.code] || []).push(x); });
+    $('#admin-code-list').innerHTML = adminCodes.map((c) => {
+      const redeemed = byCode[c.code] || [];
+      return `<div class="bot"><h3>${c.code} ${c.active ? '' : '· DISABLED'}</h3>
+      <div class="ver">${c.coins} coins · Used ${c.uses} / ${c.unlimited ? 'Unlimited' : c.maxUses}${c.note ? ' · ' + c.note : ''}</div>
+      ${redeemed.length ? '<p class="muted" style="font-size:12px">Redeemed by: ' + redeemed.map((x) => x.userEmail + ' (' + new Date(x.redeemedAt).toLocaleString() + ')').join(', ') + '</p>' : '<p class="muted" style="font-size:12px">Not redeemed yet.</p>'}
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button class="btn" onclick="navigator.clipboard.writeText('${c.code}')">Copy code</button>
+        <button class="btn" onclick="toggleCode('${c.code}', ${c.active ? 0 : 1})">${c.active ? 'Disable' : 'Enable'}</button>
+        <button class="btn btn-red" onclick="deleteCode('${c.code}')">Delete</button>
+      </div></div>`;
+    }).join('') || '<p class="muted">No redeem codes yet.</p>';
+  } catch (e) { $('#admin-code-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+window.toggleCode = async function (code, active) {
+  try { await adminApi('/coins/redeem-codes/' + code, { method: 'PATCH', body: JSON.stringify({ active: !!active }) }); loadAdminCodes(); }
+  catch (e) { $('#admin-code-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+window.deleteCode = async function (code) {
+  if (!confirm('Delete redeem code ' + code + '?')) return;
+  try { await adminApi('/coins/redeem-codes/' + code, { method: 'DELETE' }); loadAdminCodes(); }
+  catch (e) { $('#admin-code-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+$('#admin-code-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const msg = $('#admin-code-msg'); msg.innerHTML = '';
+  try {
+    const d = await adminApi('/coins/redeem-codes', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: fd.get('code') || '',
+        coins: Number(fd.get('coins')),
+        maxUses: Number(fd.get('maxUses')) || 1,
+        unlimited: !!fd.get('unlimited'),
+        note: fd.get('note') || '',
+      }),
+    });
+    msg.innerHTML = '<div class="success">Code created: <b>' + d.code + '</b> (' + d.coins + ' coins, ' + (d.unlimited ? 'unlimited uses' : 'max ' + d.maxUses + ' use(s)') + '). ' +
+      '<button class="btn" onclick="navigator.clipboard.writeText(\'' + d.code + '\')">Copy code</button></div>';
+    e.target.reset(); loadAdminCodes();
+  } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+});
+
+// --- Admin Workers (one website, many machines) ---
+async function loadAdminWorkers() {
+  try {
+    const d = await adminApi('/workers');
+    $('#admin-worker-list').innerHTML = d.workers.length === 0
+      ? '<p class="muted">No workers yet. Deploys run on this central VPS ("local") until you add one. See docs/MULTI_WORKER.md in the project for the setup steps.</p>'
+      : d.workers.map((w) => `
+      <div class="bot"><h3>${w.name}</h3>
+      <div class="ver">${w.type} · ${w.status} · ${w.usedRamMb} / ${w.totalRamMb} MB used · ${w.activeApps} active app(s) · free ${w.freeRamMb} MB</div>
+      <p class="muted" style="font-size:12px;word-break:break-all">${w.baseUrl}</p>
+      <p class="muted" style="font-size:12px">Worker secret: ${w.apiKeyMasked}${w.machineId ? ' · Machine: ' + w.machineId : ''}${w.lastSeenAt ? ' · Last seen: ' + new Date(w.lastSeenAt).toLocaleString() : ''} · ${w.enabled ? 'Enabled' : 'Disabled'}</p>
+      <p class="muted" style="font-size:12px">InstaBox: ${w.instaboxApiKeySet ? 'key set (' + (w.instaboxApiKeyMasked || '••••') + ')' : 'no key'}</p>
+      <div id="instabox-status-${w.id}"></div>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button class="btn" onclick="pingAdminWorker(${w.id})">Ping</button>
+        <button class="btn" onclick="checkInstaBoxWorker(${w.id})">Check InstaBox</button>
+        <button class="btn" onclick="editAdminWorker(${w.id})">Edit</button>
+        <button class="btn" onclick="toggleAdminWorker(${w.id}, ${w.enabled ? 0 : 1})">${w.enabled ? 'Disable' : 'Enable'}</button>
+        <button class="btn btn-red" onclick="deleteAdminWorker(${w.id}, '${w.name}')">Delete</button>
+      </div></div>`).join('');
+  } catch (e) { $('#admin-worker-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+window.pingAdminWorker = async function (id) {
+  try { await adminApi('/workers/' + id + '/ping', { method: 'POST', body: '{}' }); loadAdminWorkers(); }
+  catch (e) { $('#admin-worker-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+window.checkInstaBoxWorker = async function (id) {
+  const box = $('#instabox-status-' + id);
+  if (box) box.innerHTML = '<p class="muted" style="font-size:12px">Checking InstaBox…</p>';
+  try {
+    const d = await adminApi('/workers/' + id + '/instabox-status');
+    const s = d.instabox || {};
+    const bits = ['State: ' + (s.state || 'unknown')];
+    if (s.runWindow) bits.push('Run window: ' + s.runWindow);
+    if (s.cooldownUntil) bits.push('Cooldown until: ' + s.cooldownUntil);
+    if (s.autoSuspendedAt) bits.push('Auto-suspended: ' + s.autoSuspendedAt);
+    if (box) box.innerHTML = '<p class="muted" style="font-size:12px">InstaBox: ' + bits.join(' · ') + '</p>';
+  } catch (e) {
+    if (box) box.innerHTML = '<div class="error">' + e.message + '</div>';
+    else $('#admin-worker-msg').innerHTML = '<div class="error">' + e.message + '</div>';
+  }
+};
+window.editAdminWorker = async function (id) {
+  try {
+    const d = await adminApi('/workers');
+    const w = d.workers.find((x) => x.id === id); if (!w) return;
+    const f = $('#admin-worker-form');
+    f.name.value = w.name; f.type.value = w.type; f.baseUrl.value = w.baseUrl;
+    f.machineId.value = w.machineId || ''; f.totalRamMb.value = w.totalRamMb;
+    f.apiKey.value = '';
+    f.apiKey.placeholder = 'Leave blank to keep the current secret (' + w.apiKeyMasked + ')';
+    f.apiKey.required = false;
+    if (f.instaboxApiKey) {
+      f.instaboxApiKey.value = '';
+      f.instaboxApiKey.placeholder = w.instaboxApiKeySet
+        ? 'Leave blank to keep the current key (' + (w.instaboxApiKeyMasked || '••••') + ')'
+        : 'ibk_…';
+    }
+    $('#admin-worker-edit-id').value = id;
+    $('#admin-worker-submit').textContent = 'Save Changes';
+    $('#admin-worker-cancel').classList.remove('hidden');
+    f.scrollIntoView({ behavior: 'smooth' });
+  } catch (e) { $('#admin-worker-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+window.toggleAdminWorker = async function (id, enabled) {
+  try { await adminApi('/workers/' + id, { method: 'PUT', body: JSON.stringify({ enabled: !!enabled }) }); loadAdminWorkers(); }
+  catch (e) { $('#admin-worker-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+window.deleteAdminWorker = async function (id, name) {
+  if (!confirm('Delete worker ' + name + '? This is blocked if it has active deployments.')) return;
+  try { await adminApi('/workers/' + id, { method: 'DELETE' }); loadAdminWorkers(); }
+  catch (e) { $('#admin-worker-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+$('#admin-worker-cancel').addEventListener('click', () => {
+  const f = $('#admin-worker-form');
+  f.reset(); $('#admin-worker-edit-id').value = '';
+  f.apiKey.placeholder = 'A long random secret'; f.apiKey.required = true;
+  if (f.instaboxApiKey) f.instaboxApiKey.placeholder = 'ibk_…';
+  $('#admin-worker-submit').textContent = 'Add Worker'; $('#admin-worker-cancel').classList.add('hidden');
+});
+$('#admin-worker-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const msg = $('#admin-worker-msg'); msg.innerHTML = '';
+  const editId = fd.get('editId');
+  const body = {
+    name: fd.get('name'), type: fd.get('type'), baseUrl: fd.get('baseUrl'),
+    machineId: fd.get('machineId') || '', totalRamMb: Number(fd.get('totalRamMb')),
+  };
+  // On edit, a blank secret means "keep the current one"; the API keeps the
+  // stored secret when no new one is sent, so only send it when filled in.
+  // Same for the InstaBox API key — blank on edit keeps the current key.
+  if (fd.get('apiKey')) body.apiKey = fd.get('apiKey');
+  if (fd.get('instaboxApiKey')) body.instaboxApiKey = fd.get('instaboxApiKey');
+  if (!editId && !body.apiKey) { msg.innerHTML = '<div class="error">Worker secret is required.</div>'; return; }
+  try {
+    if (editId) {
+      await adminApi('/workers/' + editId, { method: 'PUT', body: JSON.stringify(body) });
+      msg.innerHTML = '<div class="success">Worker updated.</div>';
+    } else {
+      const d = await adminApi('/workers', { method: 'POST', body: JSON.stringify(body) });
+      msg.innerHTML = '<div class="success">Worker added: ' + d.worker.name + '. Ping it to check it answers.</div>';
+    }
+    const f = e.target; f.reset(); $('#admin-worker-edit-id').value = '';
+    f.apiKey.placeholder = 'A long random secret'; f.apiKey.required = true;
+    if (f.instaboxApiKey) f.instaboxApiKey.placeholder = 'ibk_…';
+    $('#admin-worker-submit').textContent = 'Add Worker'; $('#admin-worker-cancel').classList.add('hidden');
+    loadAdminWorkers();
+  } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+});
+
+async function loadAdminDeployments() {
+  try {
+    const d = await adminApi('/deployments');
+    $('#admin-deployment-list').innerHTML = d.deployments.map((x) => `
+      <div class="bot"><h3>${x.appName}</h3><div class="ver">${x.botName} · ${x.userEmail} · ${x.status} · worker: ${x.workerName || 'local'} · ${x.pricePaidCoins != null ? x.pricePaidCoins : 30} coins paid / ${x.durationDays != null ? x.durationDays : 30} days · expires ${new Date(x.expiresAt).toLocaleDateString()}</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button class="btn" onclick="adminStopDeployment(${x.id})">Stop</button>
+        <button class="btn btn-red" onclick="adminDeleteDeployment(${x.id})">Delete</button>
+      </div></div>`).join('') || '<p class="muted">No deployments yet.</p>';
+  } catch (e) { $('#admin-deployment-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+window.adminStopDeployment = async function (id) {
+  try { await adminApi('/deployments/' + id + '/stop', { method: 'POST', body: '{}' }); loadAdminDeployments(); }
+  catch (e) { alert(e.message); }
+};
+window.adminDeleteDeployment = async function (id) {
+  if (!confirm('Delete this deployment? The bot will be stopped and removed.')) return;
+  try { await adminApi('/deployments/' + id, { method: 'DELETE' }); loadAdminDeployments(); }
+  catch (e) { alert(e.message); }
+};
+
+// Boot: if a token is saved, go straight to the dashboard; otherwise landing.
+(async () => {
+  if (token) {
+    try { await api('/api/me'); enterDashboard(); return; }
+    catch (_e) { token = null; localStorage.removeItem('varnox_token'); }
+  }
+  show('landing');
+})();
