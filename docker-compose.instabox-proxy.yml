@@ -1,0 +1,27 @@
+# Varnox Host — optional nginx proxy, INSTA-BOX variant.
+#
+# Use on the PROXY host (for example the boxd VPS) when the central
+# Varnox site itself runs on InstaBox. This file starts ONLY nginx —
+# there is no varnox-host service in it, because the backend is not on
+# this machine. It mounts proxy/instabox/nginx.conf, which forwards to
+# the published InstaBox port over HTTPS and sends the port's own
+# hostname as Host (see that file for the critical rule).
+#
+#   docker compose -f docker-compose.instabox-proxy.yml up -d
+#   docker compose -f docker-compose.instabox-proxy.yml logs -f nginx
+#
+# Replace YOUR_DOMAIN and 3000-INSTABOX_ID.instabox.tech in
+# proxy/instabox/nginx.conf first (INSTABOX_ID = machine ID without
+# the "m_" prefix). For HTTPS, run certbot on the host afterwards, or
+# use the Caddy variant instead (proxy/instabox/Caddyfile — Caddy gets
+# the certificate automatically). See proxy/README.md, "Variant B".
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: varnox-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./proxy/instabox/nginx.conf:/etc/nginx/conf.d/default.conf:ro
