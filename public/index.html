@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Varnox Host — Deploy your WhatsApp bots instantly</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<!-- ============ LANDING ============ -->
+<div id="view-landing" class="view">
+  <div class="topbar">
+    <div class="logo logo-fancy">🏀𝑽𝒂𝒓𝒏𝒐𝒙 𝑯𝒐𝒔𝒕🏀</div>
+    <nav>
+      <a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#how">How it works</a>
+      <button class="btn" data-nav="login">Login</button>
+    </nav>
+  </div>
+  <div class="hero">
+    <p class="muted">Trusted by bot developers</p>
+    <h1>Host your Premium<br>WhatsApp bot <span>Here</span></h1>
+    <p>Deploy your apps in the cloud with an intuitive interface, optimal latency, and exceptional support.</p>
+    <div class="row">
+      <button class="btn btn-green" data-nav="login">Get started</button>
+      <button class="btn" onclick="document.getElementById('how').scrollIntoView()">Learn more</button>
+    </div>
+  </div>
+
+  <div id="features" class="grid3">
+    <div class="card feat"><h3>🚀 One-Click Deploy</h3><p class="muted">Choose a bot, paste your session ID and deploy in seconds.</p></div>
+    <div class="card feat"><h3>📜 Real-Time Logs</h3><p class="muted">Watch your bot start up and see every log line live.</p></div>
+    <div class="card feat"><h3>🪙 Coin System</h3><p class="muted">30 coins deploys one bot for 30 days. Claim +2 free every day.</p></div>
+    <div class="card feat"><h3>🔒 Secure Hosting</h3><p class="muted">Your code and session are isolated in their own container.</p></div>
+    <div class="card feat"><h3>🔁 Auto-Restart</h3><p class="muted">Crashed bots restart automatically and stay online.</p></div>
+    <div class="card feat"><h3>📱 Easy Management</h3><p class="muted">Start, stop, restart, renew and monitor your bots from one dashboard.</p></div>
+  </div>
+
+  <div id="how" class="card">
+    <h2>How to use these bots?</h2>
+    <p class="muted" style="margin-top:8px">1. <b style="color:#fff">Choose the bot</b> — pick any bot from the Deploy catalog.<br>
+    2. <b style="color:#fff">Configure your bot</b> — enter an app name and paste your session ID.<br>
+    3. <b style="color:#fff">Host on Varnox</b> — with 30 coins, deploy and watch the live logs.</p>
+  </div>
+
+  <div id="pricing" class="grid3">
+    <div class="card"><h3>Starter</h3><div class="price">30 coins <small>/ 30 days</small></div><p class="muted">1 WhatsApp bot deployment<br>Real-time logs<br>Auto-restart</p></div>
+    <div class="card"><h3>Coin Packs</h3><div class="price">KSh 100 <small>for 30 coins</small></div><p class="muted">100 coins — KSh 300 (Popular)<br>200 coins — KSh 550<br>500 coins — KSh 1200<br>Pay with M-Pesa.</p></div>
+    <div class="card"><h3>Free Daily Coins</h3><div class="price">+2 <small>every day</small></div><p class="muted">New users start with 3 coins.<br>Claim +2 free every 24 hours.<br>Redeem codes for bonus coins.</p></div>
+  </div>
+  <p class="muted" style="text-align:center;margin-top:24px">© 2026 Varnox Host. All rights reserved.</p>
+</div>
+
+<!-- ============ LOGIN ============ -->
+<div id="view-login" class="view hidden">
+  <div class="auth-wrap">
+    <h1>Varnox Host</h1>
+    <p class="sub">Deploy your WhatsApp bots instantly</p>
+    <div class="card">
+      <p class="muted" style="font-size:13px">Sign in with your Gmail account. New here? The same form creates your account.</p>
+      <form id="auth-form">
+        <label for="email">Email address</label>
+        <input id="email" type="email" placeholder="you@gmail.com" autocomplete="email" required>
+        <p class="muted" style="font-size:12px;margin-top:4px">Address must end with @gmail.com</p>
+        <label for="password">Password</label>
+        <input id="password" type="password" placeholder="Min 6 characters" autocomplete="current-password" required>
+        <div class="toggle"><span></span><button type="button" id="toggle-pw">Show password</button></div>
+        <div id="auth-error" class="error hidden"></div>
+        <div style="height:14px"></div>
+        <button class="btn btn-green btn-block" type="submit" id="auth-submit">Log In / Sign Up</button>
+      </form>
+      <p class="muted" style="font-size:12px;margin-top:14px;text-align:center">By continuing, you agree to our Terms &amp; Privacy Policy.</p>
+      <p style="text-align:center;margin-top:12px"><a href="#" data-nav="landing">← Back to Home</a></p>
+    </div>
+  </div>
+</div>
+
+<!-- ============ DASHBOARD ============ -->
+<div id="view-dash" class="view hidden">
+  <div class="dash">
+    <header>
+      <div class="hleft">
+        <button class="menu-btn" id="menu-btn" aria-label="Menu">☰</button>
+        <div class="logo logo-fancy">🏀𝑽𝒂𝒓𝒏𝒐𝒙 𝑯𝒐𝒔𝒕🏀</div>
+      </div>
+      <div class="avatar" id="avatar">b</div>
+    </header>
+
+    <div id="page-overview">
+      <div class="card" style="border-top:2px solid #1a5c38">
+        <h2 id="greeting">Good evening</h2>
+        <p class="muted">Manage your WhatsApp bot hosting from one place.</p>
+        <div style="height:14px"></div>
+        <button class="btn" data-page="deploy">🚀 Deploy Bot</button>
+        <div class="stats">
+          <div class="stat"><div class="lbl">Active Apps</div><div class="val" id="stat-active">0</div></div>
+          <div class="stat"><div class="lbl">Coins</div><div class="val"><span id="stat-coins">0</span> 🪙</div></div>
+          <div class="stat"><div class="lbl">Expiring Soon</div><div class="val" id="stat-expiring">0</div></div>
+          <div class="stat"><div class="lbl">Storage / Deploys</div><div class="val"><span id="stat-total">0</span> <small class="muted" style="font-size:13px;font-weight:400">total</small></div></div>
+        </div>
+      </div>
+
+      <div class="card coin-card">
+        <div class="coin-top">
+          <div><div class="muted" style="font-size:13px">Coin Balance</div>
+          <div class="coin-amount"><span id="coin-balance">0</span> <span>coins</span></div>
+          <p class="muted" style="font-size:12px;margin-top:6px">Deploy cost: 30 coins</p></div>
+          <button class="btn" data-page="purchase">🛒 Purchase</button>
+        </div>
+        <button class="claim" id="claim-btn">🎁 Claim +2</button>
+        <div class="redeem-row">
+          <input id="redeem-code" placeholder="Redeem code">
+          <button class="btn btn-purple" id="redeem-btn">Redeem</button>
+        </div>
+        <p class="muted" style="font-size:12px" id="daily-status">Daily claim available!</p>
+        <div id="coin-msg"></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 4px">
+        <div><b>Apps</b> <span class="muted" id="apps-count">0</span></div>
+        <a href="#" data-page="apps">View all →</a>
+      </div>
+      <div id="overview-apps"></div>
+    </div>
+
+    <div id="page-deploy" class="hidden">
+      <h2 style="margin-top:16px">Deploy Bot</h2>
+      <p class="muted">Choose a bot and deploy it in seconds. Each deploy costs 30 coins and runs for 30 days.</p>
+      <input id="bot-search" placeholder="Search bot by name or version..." style="margin-top:12px">
+      <div id="bot-list"></div>
+      <div id="configure-wrap"></div>
+    </div>
+
+    <div id="page-apps" class="hidden">
+      <h2 style="margin-top:16px">My Apps</h2>
+      <p class="muted">Manage your deployed WhatsApp bots. Each deploy costs 30 coins and lasts 30 days.</p>
+      <div class="tabs" id="app-tabs">
+        <button data-filter="all" class="active">All Apps</button>
+        <button data-filter="Running">Running</button>
+        <button data-filter="Stopped">Stopped</button>
+        <button data-filter="Expired">Expired</button>
+      </div>
+      <div id="apps-list"></div>
+    </div>
+
+    <div id="page-addbot" class="hidden">
+      <h2 style="margin-top:16px">Add Your Bot</h2>
+      <p class="muted">Submit your bot to be listed on Varnox Host.</p>
+      <div class="card"><form id="addbot-form">
+        <label>Bot Name</label><input name="botName" placeholder="e.g. My Awesome Bot" required>
+        <label>Version</label><input name="version" placeholder="e.g. 1.0.0" required>
+        <label>Description</label><textarea name="description" placeholder="Describe your bot features..." required></textarea>
+        <label>GitHub Repo URL</label><input name="repoUrl" placeholder="https://github.com/username/repo" required>
+        <label>Author Name</label><input name="authorName" placeholder="Your name" required>
+        <label>Author WhatsApp</label><input name="authorWhatsapp" placeholder="2547XXXXXXXX" required>
+        <label>Session Prefix</label><input name="sessionPrefix" placeholder="e.g. ELITEPRO~">
+        <div style="height:14px"></div>
+        <button class="btn btn-green btn-block" type="submit">Submit Bot</button>
+        <div id="addbot-msg"></div>
+      </form></div>
+      <p class="muted" style="margin-top:10px;font-size:12px">Approval Required — All bots are reviewed before listing. Your bot will appear in the Deploy section once approved by an admin.</p>
+    </div>
+
+    <div id="page-minibot" class="hidden">
+      <h2 style="margin-top:16px">MiniBot</h2>
+      <p class="muted">Deploy a lightweight WhatsApp bot using a pair code.</p>
+      <div class="card"><form id="minibot-form">
+        <label>Bot Name</label><input name="botName" placeholder="my-minibot" required>
+        <div style="height:14px"></div>
+        <button class="btn btn-green btn-block" type="submit">Get Pair Code</button>
+      </form>
+      <div id="minibot-result"></div></div>
+      <div class="card"><h3 style="font-size:15px">How it works</h3>
+      <p class="muted" style="margin-top:8px;font-size:13px">1. Enter a bot name above<br>2. Click 'Get Pair Code' to receive your 8-digit code<br>3. Open WhatsApp → Linked Devices → Link a Device<br>4. Enter the code to connect your bot</p>
+      <p class="muted" style="font-size:12px;margin-top:8px">Pairing may take a few seconds. If the code expires, request a new one.</p></div>
+    </div>
+
+    <div id="page-purchase" class="hidden">
+      <h2 style="margin-top:16px">Purchase Coins</h2>
+      <p class="muted">Buy coins to deploy and renew your WhatsApp bots. Balance: <b id="purchase-balance" style="color:#fff">0</b> coins. Deploy cost: 30 coins / 30 days.</p>
+      <div id="packs"></div>
+      <div class="card"><label>M-Pesa Number</label>
+        <input id="mpesa-phone" placeholder="07XXXXXXXX">
+        <div style="height:12px"></div>
+        <button class="btn btn-green btn-block" id="pay-btn">Pay Now</button>
+        <p class="muted" style="font-size:12px;margin-top:10px">You will receive an STK Push on your phone. Enter your M-Pesa PIN to complete the payment.</p>
+        <div id="pay-msg"></div>
+      </div>
+    </div>
+
+    <div id="page-contact" class="hidden">
+      <h2 style="margin-top:16px">Contact Support</h2>
+      <p class="muted">Need help? Send us a message and we'll get back to you.</p>
+      <div class="card"><form id="contact-form">
+        <label>Name</label><input name="name" required>
+        <label>Email</label><input name="email" type="email" required>
+        <label>Message</label><textarea name="message" required></textarea>
+        <div style="height:14px"></div>
+        <button class="btn btn-green btn-block" type="submit">Send Message</button>
+        <div id="contact-msg"></div>
+      </form></div>
+    </div>
+
+    <div id="page-admin" class="hidden">
+      <h2 style="margin-top:16px">Admin</h2>
+      <p class="muted">Manage bots, users &amp; coins, and redeem codes. Admin only.</p>
+      <div class="card" id="admin-overview"><p class="muted">Loading admin overview…</p></div>
+      <div class="tabs" id="admin-tabs">
+        <button data-atab="bots" class="active">Bots</button>
+        <button data-atab="users">Users &amp; Coins</button>
+        <button data-atab="codes">Redeem Codes</button>
+        <button data-atab="deployments">Deployments</button>
+        <button data-atab="workers">Workers</button>
+      </div>
+      <div id="admin-msg"></div>
+
+      <div id="atab-bots">
+        <div class="card"><h3 style="font-size:15px">Add a bot</h3>
+          <form id="admin-bot-form">
+            <label>Bot Name</label><input name="name" placeholder="e.g. Prince MD V2" required>
+            <label>Version</label><input name="version" placeholder="e.g. v2.0.0" required>
+            <label>Description</label><textarea name="description" placeholder="Describe the bot features..." required></textarea>
+            <label>GitHub Repo URL</label><input name="repoUrl" placeholder="https://github.com/owner/repo" required>
+            <p class="muted" style="font-size:12px;margin-top:4px">Must be a real GitHub URL — bots without one cannot be deployed.</p>
+            <label>Session Prefix</label><input name="sessionPrefix" placeholder="e.g. PRINCE~">
+            <label><input type="checkbox" name="needsOwnerNumber" style="width:auto"> Needs Owner Number field</label>
+            <label><input type="checkbox" name="hasToggles" style="width:auto"> Has Auto Read / Auto View Status toggles</label>
+            <h3 style="font-size:15px;margin-top:14px">Price &amp; how it runs</h3>
+            <p class="muted" style="font-size:12px">Changing these applies to new deploys only — apps already deployed keep the price and duration they were created with.</p>
+            <label>Price (coins) — 0 = free</label><input name="priceCoins" type="number" min="0" step="1" value="30">
+            <label>Duration (days)</label><input name="durationDays" type="number" min="1" step="1" value="30">
+            <label>Start command</label><input name="startCommand" placeholder="node ." value="node .">
+            <label>Memory (MB, 128–2048)</label><input name="memoryMb" type="number" min="128" max="2048" step="1" value="512">
+            <label>Engine</label>
+            <select name="engine"><option value="docker">Docker (default)</option><option value="pterodactyl">Pterodactyl</option></select>
+            <label>Extra env vars — one KEY=value per line, or JSON</label>
+            <textarea name="runEnv" placeholder="PREFIX=.&#10;MODE=production" rows="3"></textarea>
+            <input type="hidden" name="editId" id="admin-bot-edit-id">
+            <div style="height:14px"></div>
+            <button class="btn btn-green btn-block" type="submit" id="admin-bot-submit">Add Bot</button>
+            <button class="btn btn-ghost btn-block hidden" type="button" id="admin-bot-cancel">Cancel edit</button>
+            <div id="admin-bot-msg"></div>
+          </form></div>
+        <div id="admin-bot-list"></div>
+      </div>
+
+      <div id="atab-users" class="hidden">
+        <input id="admin-user-search" placeholder="Search users by email...">
+        <p class="muted" style="font-size:12px;margin-top:8px">Give coins directly, or give a redeem code instead — the code is shown to you to copy and share with that user.</p>
+        <div id="admin-user-list"></div>
+        <h3 style="font-size:15px;margin-top:16px">Recent coin transactions</h3>
+        <div id="admin-txns"></div>
+      </div>
+
+      <div id="atab-codes" class="hidden">
+        <div class="card"><h3 style="font-size:15px">Create a redeem code</h3>
+          <form id="admin-code-form">
+            <label>Code (leave blank to auto-generate, e.g. VARNOX-XXXX)</label><input name="code" placeholder="Leave blank for auto-generate">
+            <label>Coins</label><input name="coins" type="number" min="1" placeholder="30" required>
+            <label>Max uses</label><input name="maxUses" type="number" min="1" placeholder="1" value="1">
+            <label><input type="checkbox" name="unlimited" style="width:auto"> Unlimited uses</label>
+            <label>Note — who it is for (optional)</label><input name="note" placeholder="e.g. For blacklorddev@gmail.com">
+            <div style="height:14px"></div>
+            <button class="btn btn-green btn-block" type="submit">Create Code</button>
+            <div id="admin-code-msg"></div>
+          </form></div>
+        <div id="admin-code-list"></div>
+      </div>
+
+      <div id="atab-deployments" class="hidden">
+        <div id="admin-deployment-list"></div>
+      </div>
+
+      <div id="atab-workers" class="hidden">
+        <p class="muted" style="font-size:12px">One website, many machines. Add each worker machine here (an InstaBox box, a Docker VPS). Deploys go to the online worker with the most free RAM. With no workers added, deploys run on this central VPS instead ("local"). The worker secret is never shown in full — only a mask like abcd…wxyz. The InstaBox API key is a separate credential (ibk_…) and is also only ever shown masked.</p>
+        <div class="card"><h3 style="font-size:15px">Add a worker</h3>
+          <form id="admin-worker-form">
+            <label>Name</label><input name="name" placeholder="e.g. instabox-1" required>
+            <label>Type</label>
+            <select name="type"><option value="instabox">InstaBox</option><option value="docker">Docker VPS</option><option value="pterodactyl">Pterodactyl</option></select>
+            <label>Base URL — the worker's public URL</label><input name="baseUrl" placeholder="https://3001-xxx.instabox.tech" required>
+            <p class="muted" style="font-size:12px;margin-top:4px">Publish the worker agent's port on that machine first (InstaBox: publish port 4000).</p>
+            <label>Worker secret (x-worker-secret) — must match WORKER_SECRET on that worker</label><input name="apiKey" type="password" placeholder="A long random secret" required>
+            <p class="muted" style="font-size:12px;margin-top:4px">This is the worker agent's shared secret, NOT your InstaBox key. Each worker needs its own secret.</p>
+            <label>InstaBox machine ID (optional)</label><input name="machineId" placeholder="e.g. m_agrez56gefl375ufwi7lrlohui">
+            <label>InstaBox API key (optional)</label><input name="instaboxApiKey" type="password" placeholder="ibk_…" autocomplete="off">
+            <p class="muted" style="font-size:12px;margin-top:4px">Optional — lets Varnox show the machine's real InstaBox status. Leave blank to keep the current key. This is your InstaBox account key (ibk_…), different from the worker secret above. It is only used to read the machine's status; waking / resuming / starting a machine is keep-it-alive's job.</p>
+            <label>Total RAM (MB)</label><input name="totalRamMb" type="number" min="512" max="65536" step="1" value="8192">
+            <input type="hidden" name="editId" id="admin-worker-edit-id">
+            <div style="height:14px"></div>
+            <button class="btn btn-green btn-block" type="submit" id="admin-worker-submit">Add Worker</button>
+            <button class="btn btn-ghost btn-block hidden" type="button" id="admin-worker-cancel">Cancel edit</button>
+            <div id="admin-worker-msg"></div>
+          </form></div>
+        <div id="admin-worker-list"></div>
+      </div>
+    </div>
+
+    <div id="page-logs" class="hidden">
+      <h2 style="margin-top:16px" id="logs-title">Logs</h2>
+      <p class="muted" id="logs-sub"></p>
+      <div class="logs" id="logs-box">Loading logs…</div>
+      <div style="height:12px"></div>
+      <button class="btn" id="logs-refresh">Refresh</button>
+      <button class="btn btn-ghost" data-page="apps">← Back to My Apps</button>
+    </div>
+
+    <nav class="bottom-nav">
+      <button data-page="deploy" class="active">🚀 Deploy New</button>
+      <button id="nav-redeem">🎟️ Redeem</button>
+      <button data-page="purchase">🛒 Purchase Coins</button>
+    </nav>
+  </div>
+</div>
+
+<div class="drawer" id="drawer">
+  <div class="logo logo-fancy">🏀𝑽𝒂𝒓𝒏𝒐𝒙 𝑯𝒐𝒔𝒕🏀</div>
+  <h4>MENU</h4>
+  <a href="#" data-page="overview">Dashboard</a>
+  <a href="#" data-page="apps">Apps</a>
+  <a href="#" data-page="deploy">Deploy</a>
+  <h4>BOT</h4>
+  <a href="#" data-page="addbot">Add Bot</a>
+  <a href="#" data-page="minibot">MiniBot</a>
+  <h4>ACCOUNT</h4>
+  <a href="#" data-page="purchase">Purchase Coin</a>
+  <a href="#" data-page="contact">Contact</a>
+  <h4 id="admin-drawer-heading" class="hidden">ADMIN</h4>
+  <a href="#" data-page="admin" id="admin-drawer-link" class="hidden">Admin</a>
+  <h4>CHANNEL</h4>
+  <a href="https://wa.me/254113578120" target="_blank" rel="noopener">WhatsApp</a>
+  <a href="#" data-page="contact">Telegram</a>
+  <a href="#" data-page="contact">YouTube</a>
+  <h4>ACCOUNT</h4>
+  <button id="logout-btn">Logout</button>
+</div>
+<div class="scrim hidden" id="scrim"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
