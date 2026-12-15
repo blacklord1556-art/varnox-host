@@ -1,0 +1,9 @@
+node_modules/
+.env
+data/
+apps/
+logs/
+*.db
+*.db-journal
+*.log
+.DS_Store
