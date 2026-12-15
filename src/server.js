@@ -38,8 +38,9 @@ const PACKS = [
 const PORT = Number(process.env.PORT || 3000);
 
 function publicUser(row) {
-  return { id: row.id, email: row.email, coins: row.coins, role: row.role || 'user', is_admin: row.role === 'admin' ? 1 : 0, createdAt: row.created_at };
+  return { id: row.id, email: row.email, username: row.username || null, provider: row.provider || 'email', coins: row.coins, role: row.role || 'user', is_admin: row.role === 'admin' ? 1 : 0, createdAt: row.created_at };
 }
+const USERNAME_RE = /^[A-Za-z0-9_-]{3,30}$/;
 function publicDeployment(row) {
   return {
     id: row.id, botId: row.bot_id, botName: row.bot_name, appName: row.app_name,
@@ -76,15 +77,26 @@ app.use('/api/admin', authMiddleware, requireAdmin, adminRouter);
 
 // --- Auth: real accounts only. Gmail only, password min 6. No demo login. ---
 app.post('/api/auth/register', async (req, res) => {
-  const { email, password } = req.body || {};
+  const { email, password, username, provider } = req.body || {};
   if (!isGmail(email)) return res.status(400).json({ error: 'Email must end with @gmail.com.' });
   if (!password || password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
   const clean = email.trim().toLowerCase();
+  const cleanProvider = ['email', 'google', 'github'].includes(provider) ? provider : 'email';
+  let cleanUsername = null;
+  if (username !== undefined && username !== null && String(username).trim() !== '') {
+    cleanUsername = String(username).trim();
+    if (!USERNAME_RE.test(cleanUsername)) {
+      return res.status(400).json({ error: 'Username must be 3-30 characters (letters, numbers, _ or -).' });
+    }
+    if (db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(cleanUsername)) {
+      return res.status(409).json({ error: 'That username is already taken. Pick another one.' });
+    }
+  }
   if (db.prepare('SELECT id FROM users WHERE email = ?').get(clean)) {
     return res.status(409).json({ error: 'An account with this Gmail already exists. Please log in.' });
   }
   const hash = await bcrypt.hash(password, 10);
-  const info = db.prepare('INSERT INTO users (email, password_hash, coins) VALUES (?, ?, ?)').run(clean, hash, NEW_USER_COINS);
+  const info = db.prepare('INSERT INTO users (email, password_hash, coins, username, provider) VALUES (?, ?, ?, ?, ?)').run(clean, hash, NEW_USER_COINS, cleanUsername, cleanProvider);
   const user = syncAdminRole(getUserById(info.lastInsertRowid));
   res.status(201).json({ user: publicUser(user), token: signToken(user) });
 });
