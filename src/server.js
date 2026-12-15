@@ -1,0 +1,476 @@
+// Varnox Host — real backend.
+// Express + SQLite + JWT. Serves the frontend from public/ and the /api.
+// Deploy engine: Docker (default) or Pterodactyl (optional) — see src/engine.js.
+const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const bcrypt = require('bcrypt');
+const db = require('./db');
+const { getBots, getBot } = db;
+const { signToken, authMiddleware, requireAdmin, isGmail, syncAdminRole } = require('./auth');
+const engine = require('./engine');
+const workers = require('./workers');
+const { initiateStkPush, mpesaConfigured } = require('./mpesa');
+const adminRouter = require('./admin');
+
+const app = express();
+// Behind a reverse proxy (nginx / Caddy, Variant A or B in proxy/).
+// HTTPS is terminated by the proxy, which forwards X-Forwarded-Proto,
+// X-Forwarded-For and X-Real-IP — trust the first proxy hop so req.ip
+// and req.protocol reflect the real visitor, not the proxy itself.
+// The app itself never assumes it is reached directly on :3000.
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '1mb' }));
+
+// Catalog config — the bot catalog itself lives in the `bots` SQLite table
+// (see src/db.js); bots.json was removed so there is only one source of truth.
+const DEPLOY_COST = 30;
+const DEPLOY_DAYS = 30;
+const DAILY_CLAIM = 2;
+const NEW_USER_COINS = 3;
+const PACKS = [
+  { coins: 30, priceKsh: 100, label: 'Deploy 1 bot for 30 days' },
+  { coins: 100, priceKsh: 300, label: 'Deploy 3 bots for 30 days', popular: true, saveKsh: 33 },
+  { coins: 200, priceKsh: 550, label: 'Deploy 6 bots for 30 days', saveKsh: 116 },
+  { coins: 500, priceKsh: 1200, label: 'Deploy 16 bots for 30 days', saveKsh: 466 },
+];
+
+const PORT = Number(process.env.PORT || 3000);
+
+function publicUser(row) {
+  return { id: row.id, email: row.email, coins: row.coins, role: row.role || 'user', is_admin: row.role === 'admin' ? 1 : 0, createdAt: row.created_at };
+}
+function publicDeployment(row) {
+  return {
+    id: row.id, botId: row.bot_id, botName: row.bot_name, appName: row.app_name,
+    prefix: row.prefix, ownerNumber: row.owner_number,
+    autoReadStatus: !!row.auto_read_status, autoViewStatus: !!row.auto_view_status,
+    status: row.status, engine: row.engine,
+    workerId: row.worker_id != null ? row.worker_id : null,
+    workerName: row.worker_name || (row.worker_id ? null : 'local'),
+    pricePaidCoins: row.price_paid_coins != null ? row.price_paid_coins : 30,
+    durationDays: row.duration_days != null ? row.duration_days : 30,
+    createdAt: row.created_at, expiresAt: row.expires_at, lastStartedAt: row.last_started_at,
+  };
+}
+function getUserById(id) {
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+function loadBot(botId) {
+  return getBot(botId);
+}
+const APP_NAME_RE = /^[a-z][a-z0-9-]{2,31}$/;
+
+// --- Health -----------------------------------------------------------------
+app.get('/api/health', (_req, res) => {
+  const allWorkers = workers.listWorkers();
+  res.json({
+    ok: true, engine: engine.getEngine(), bots: getBots().length, deployCostCoins: DEPLOY_COST,
+    workers: allWorkers.length,
+    workersOnline: allWorkers.filter((w) => w.status === 'online').length,
+  });
+});
+
+// --- Admin (all routes require a logged-in admin) ---------------------------
+app.use('/api/admin', authMiddleware, requireAdmin, adminRouter);
+
+// --- Auth: real accounts only. Gmail only, password min 6. No demo login. ---
+app.post('/api/auth/register', async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!isGmail(email)) return res.status(400).json({ error: 'Email must end with @gmail.com.' });
+  if (!password || password.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  const clean = email.trim().toLowerCase();
+  if (db.prepare('SELECT id FROM users WHERE email = ?').get(clean)) {
+    return res.status(409).json({ error: 'An account with this Gmail already exists. Please log in.' });
+  }
+  const hash = await bcrypt.hash(password, 10);
+  const info = db.prepare('INSERT INTO users (email, password_hash, coins) VALUES (?, ?, ?)').run(clean, hash, NEW_USER_COINS);
+  const user = syncAdminRole(getUserById(info.lastInsertRowid));
+  res.status(201).json({ user: publicUser(user), token: signToken(user) });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!isGmail(email)) return res.status(400).json({ error: 'Email must end with @gmail.com.' });
+  if (!password) return res.status(400).json({ error: 'Password is required.' });
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.trim().toLowerCase());
+  if (!user) return res.status(401).json({ error: 'No account found for this Gmail. Please register first.' });
+  const ok = await bcrypt.compare(password, user.password_hash);
+  if (!ok) return res.status(401).json({ error: 'Wrong password.' });
+  res.json({ user: publicUser(syncAdminRole(user)), token: signToken(syncAdminRole(user)) });
+});
+
+app.get('/api/me', authMiddleware, (req, res) => {
+  const user = getUserById(req.user.id);
+  if (!user) return res.status(401).json({ error: 'Account not found.' });
+  res.json({ user: publicUser(user) });
+});
+
+// --- Bots + overview ---------------------------------------------------------
+app.get('/api/bots', (_req, res) => {
+  const bots = getBots();
+  res.json({
+    bots: bots.map((b) => ({
+      id: b.id, name: b.name, version: b.version,
+      description: b.description, sessionPrefix: b.sessionPrefix, fields: b.fields,
+      priceCoins: b.priceCoins, durationDays: b.durationDays,
+      startCommand: b.startCommand, memoryMb: b.memoryMb,
+      runEnv: b.runEnv, engine: b.engine,
+    })),
+    deployCostCoins: DEPLOY_COST, deployDays: DEPLOY_DAYS,
+  });
+});
+
+app.get('/api/overview', authMiddleware, (req, res) => {
+  const user = getUserById(req.user.id);
+  const active = db.prepare("SELECT COUNT(*) c FROM deployments WHERE user_id = ? AND status = 'Running'").get(user.id).c;
+  const total = db.prepare("SELECT COUNT(*) c FROM deployments WHERE user_id = ? AND status != 'Failed'").get(user.id).c;
+  const expiring = db.prepare(
+    "SELECT COUNT(*) c FROM deployments WHERE user_id = ? AND status = 'Running' AND expires_at <= datetime('now', '+3 days')"
+  ).get(user.id).c;
+  const canClaim = !user.last_claim_at || (Date.now() - new Date(user.last_claim_at).getTime()) >= 24 * 60 * 60 * 1000;
+  res.json({
+    user: publicUser(user), activeApps: active, totalDeploys: total,
+    expiringSoon: expiring, canClaimDaily: canClaim, deployCostCoins: DEPLOY_COST,
+  });
+});
+
+// --- Coins --------------------------------------------------------------------
+app.post('/api/coins/claim', authMiddleware, (req, res) => {
+  const user = getUserById(req.user.id);
+  const last = user.last_claim_at ? new Date(user.last_claim_at).getTime() : 0;
+  if (Date.now() - last < 24 * 60 * 60 * 1000) {
+    return res.status(429).json({ error: 'Daily claim already used. Come back tomorrow.', coins: user.coins });
+  }
+  db.prepare('UPDATE users SET coins = coins + ?, last_claim_at = datetime(\'now\') WHERE id = ?').run(DAILY_CLAIM, user.id);
+  res.json({ coins: getUserById(user.id).coins, claimed: DAILY_CLAIM });
+});
+
+app.post('/api/coins/redeem', authMiddleware, (req, res) => {
+  const { code } = req.body || {};
+  if (!code || typeof code !== 'string') return res.status(400).json({ error: 'Enter a redeem code.' });
+  const clean = code.trim().toUpperCase();
+  const row = db.prepare('SELECT * FROM redeem_codes WHERE code = ? AND active = 1').get(clean);
+  if (!row) return res.status(404).json({ error: 'Invalid redeem code.' });
+  // max_uses = 0 means unlimited. Seeded VARNOX30 uses 1000000 (also effectively unlimited).
+  if (row.max_uses > 0 && row.uses >= row.max_uses) return res.status(410).json({ error: 'This code has already been fully used.' });
+  const already = db.prepare('SELECT id FROM user_redeems WHERE user_id = ? AND code = ?').get(req.user.id, clean);
+  if (already) return res.status(409).json({ error: 'You already redeemed this code.' });
+  db.transaction(() => {
+    db.prepare('UPDATE redeem_codes SET uses = uses + 1 WHERE code = ?').run(clean);
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(row.coins, req.user.id);
+    db.prepare('INSERT INTO user_redeems (user_id, code, coins) VALUES (?, ?, ?)').run(req.user.id, clean, row.coins);
+  })();
+  res.json({ coins: getUserById(req.user.id).coins, redeemed: row.coins });
+});
+
+app.get('/api/coins/packs', (_req, res) => {
+  res.json({ packs: PACKS, mpesaConfigured: mpesaConfigured() });
+});
+
+app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
+  const { packCoins, phone } = req.body || {};
+  const pack = PACKS.find((p) => p.coins === Number(packCoins));
+  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  if (!phone || !/^(\+?254|0)7\d{8}$/.test(String(phone).trim())) {
+    return res.status(400).json({ error: 'Enter a valid M-Pesa number, e.g. 07XXXXXXXX.' });
+  }
+  const info = db.prepare(
+    'INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, mpesa_phone) VALUES (?, ?, ?, ?)'
+  ).run(req.user.id, pack.coins, pack.priceKsh, String(phone).trim());
+  try {
+    const result = await initiateStkPush({ orderId: info.lastInsertRowid, phone: String(phone).trim(), amountKsh: pack.priceKsh });
+    res.status(201).json({ orderId: info.lastInsertRowid, pack, status: 'pending', mpesa: result });
+  } catch (e) {
+    res.status(501).json({
+      orderId: info.lastInsertRowid, pack, status: 'pending',
+      error: e.message,
+    });
+  }
+});
+
+// Daraja callback — Safaricom calls this after STK Push. Credits coins ONLY
+// when ResultCode is 0. (Untested without a real Daraja app — see src/mpesa.js.)
+app.post('/api/coins/mpesa/callback', (req, res) => {
+  try {
+    const stk = req.body && req.body.Body && req.body.Body.stkCallback;
+    if (!stk) return res.json({ ResultCode: 0, ResultDesc: 'Ignored: not an STK callback' });
+    const ref = String(stk.AccountReference || '');
+    const orderId = Number(ref.replace(/[^0-9]/g, ''));
+    if (stk.ResultCode === 0 && orderId) {
+      const order = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(orderId);
+      if (order && order.status !== 'paid') {
+        db.transaction(() => {
+          db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
+            .run(String((stk.CallbackMetadata && stk.CallbackMetadata.Item || []).find((i) => i.Name === 'MpesaReceiptNumber')?.Value || ''), orderId);
+          db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+        })();
+      }
+    } else if (orderId) {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(orderId);
+    }
+    res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+  } catch (_e) {
+    res.json({ ResultCode: 0, ResultDesc: 'Accepted with errors' });
+  }
+});
+
+// --- Deploy -------------------------------------------------------------------
+app.post('/api/deploy', authMiddleware, async (req, res) => {
+  const { botId, appName, sessionId, prefix, ownerNumber, autoReadStatus, autoViewStatus } = req.body || {};
+  const bot = loadBot(botId);
+  if (!bot) return res.status(400).json({ error: 'Unknown bot. Pick a bot from the catalog.' });
+  if (!appName || !APP_NAME_RE.test(String(appName))) {
+    return res.status(400).json({ error: 'App name must be lowercase, no spaces, 3-32 characters (letters, numbers, dashes), starting with a letter.' });
+  }
+  if (!sessionId || String(sessionId).trim().length < 8) {
+    return res.status(400).json({ error: 'Paste a valid session ID.' });
+  }
+  if (bot.fields.includes('ownerNumber') && ownerNumber && !/^\+?\d{9,15}$/.test(String(ownerNumber).trim())) {
+    return res.status(400).json({ error: 'Owner number must be a WhatsApp number with country code, e.g. 2547XXXXXXXX.' });
+  }
+  const cleanName = String(appName).toLowerCase();
+  if (db.prepare('SELECT id FROM deployments WHERE app_name = ?').get(cleanName)) {
+    return res.status(409).json({ error: 'That app name is already taken. Pick another one.' });
+  }
+  const user = getUserById(req.user.id);
+  const priceCoins = bot.priceCoins != null ? bot.priceCoins : DEPLOY_COST;
+  const durationDays = bot.durationDays != null ? bot.durationDays : DEPLOY_DAYS;
+  if (user.coins < priceCoins) {
+    return res.status(402).json({
+      error: `Not enough coins. Deploying ${bot.name} costs ${priceCoins} coins and you have ${user.coins}. Claim your daily +2, redeem a code, or buy coins.`,
+      coins: user.coins, cost: priceCoins,
+    });
+  }
+  const effectiveEngine = engine.getEngineForBot ? engine.getEngineForBot(bot) : engine.getEngine();
+  // --- Worker selection (one website, many machines) ---
+  // Pterodactyl bots run on the central Pterodactyl panel, not on a worker.
+  // Docker bots: if the admin configured workers, pick the enabled one with
+  // the most free RAM; if none can take it, 503 with NO coins taken and no
+  // deployment record. If no workers are configured at all, the built-in
+  // "local" worker runs the bot on this central VPS (existing Docker engine).
+  let worker = null;
+  let workerName = 'local';
+  if (effectiveEngine !== 'pterodactyl') {
+    const configured = db.prepare('SELECT COUNT(*) c FROM workers WHERE enabled = 1').get().c;
+    if (configured > 0) {
+      worker = workers.pickWorker(bot);
+      if (!worker) {
+        return res.status(503).json({
+          error: 'WORKER_UNAVAILABLE: no worker machine is online with enough free RAM right now. Try again in a few minutes — no coins were taken.',
+          code: 'WORKER_UNAVAILABLE',
+          coins: user.coins, cost: priceCoins,
+        });
+      }
+      workerName = worker.name;
+    }
+  }
+  const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+  const dep = {
+    user_id: user.id, bot_id: bot.id, bot_name: bot.name, app_name: cleanName,
+    session_id: String(sessionId).trim(), prefix: (prefix || '.').slice(0, 3),
+    owner_number: ownerNumber ? String(ownerNumber).trim() : null,
+    auto_read_status: autoReadStatus ? 1 : 0, auto_view_status: autoViewStatus ? 1 : 0,
+  };
+  const info = db.prepare(
+    `INSERT INTO deployments (user_id, bot_id, bot_name, app_name, session_id, prefix, owner_number,
+      auto_read_status, auto_view_status, status, engine, price_paid_coins, duration_days, expires_at, worker_id, worker_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Deploying', ?, ?, ?, ?, ?, ?)`
+  ).run(dep.user_id, dep.bot_id, dep.bot_name, dep.app_name, dep.session_id, dep.prefix,
+    dep.owner_number, dep.auto_read_status, dep.auto_view_status, effectiveEngine, priceCoins, durationDays, expiresAt,
+    worker ? worker.id : null, workerName);
+  const depId = info.lastInsertRowid;
+  // Deduct first, refund on failure — a failed deploy never costs coins.
+  db.prepare('UPDATE users SET coins = coins - ? WHERE id = ?').run(priceCoins, user.id);
+  try {
+    const result = worker
+      ? await workers.deployToWorker(worker, { ...dep, id: depId, app_name: cleanName }, bot)
+      : await engine.deploy(
+          { ...dep, id: depId, app_name: cleanName },
+          bot
+        );
+    db.prepare("UPDATE deployments SET status = 'Running', container_id = ?, server_id = ?, last_started_at = datetime('now') WHERE id = ?")
+      .run(result.containerId || null, result.serverId || null, depId);
+    const row = db.prepare('SELECT * FROM deployments WHERE id = ?').get(depId);
+    res.status(201).json({ app: publicDeployment(row), coins: getUserById(user.id).coins });
+  } catch (e) {
+    // Clean failure: refund, mark failed, never pretend it deployed.
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(priceCoins, user.id);
+    db.prepare("UPDATE deployments SET status = 'Failed' WHERE id = ?").run(depId);
+    console.error('[deploy] failed for', cleanName, e.message);
+    res.status(502).json({
+      error: e.message || 'Deploy failed. No coins were taken.',
+      coins: getUserById(user.id).coins,
+    });
+  }
+});
+
+// --- My Apps ------------------------------------------------------------------
+function loadOwnedApp(req, res) {
+  const row = db.prepare('SELECT * FROM deployments WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  if (!row) { res.status(404).json({ error: 'App not found.' }); return null; }
+  return row;
+}
+
+app.get('/api/apps', authMiddleware, (req, res) => {
+  const rows = db.prepare('SELECT * FROM deployments WHERE user_id = ? ORDER BY created_at DESC').all(req.user.id);
+  res.json({ apps: rows.map(publicDeployment) });
+});
+
+app.get('/api/apps/:id', authMiddleware, (req, res) => {
+  const row = loadOwnedApp(req, res);
+  if (row) res.json({ app: publicDeployment(row) });
+});
+
+app.post('/api/apps/:id/start', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  if (row.status === 'Expired') return res.status(410).json({ error: 'This app expired. Renew it first.' });
+  try {
+    await workers.controlDeployment(row, 'start');
+    db.prepare("UPDATE deployments SET status = 'Running', last_started_at = datetime('now') WHERE id = ?").run(row.id);
+    res.json({ app: publicDeployment(db.prepare('SELECT * FROM deployments WHERE id = ?').get(row.id)) });
+  } catch (e) { res.status(502).json({ error: `Could not start the app: ${e.message}` }); }
+});
+
+app.post('/api/apps/:id/stop', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  try {
+    await workers.controlDeployment(row, 'stop');
+    db.prepare("UPDATE deployments SET status = 'Stopped' WHERE id = ?").run(row.id);
+    res.json({ app: publicDeployment(db.prepare('SELECT * FROM deployments WHERE id = ?').get(row.id)) });
+  } catch (e) { res.status(502).json({ error: `Could not stop the app: ${e.message}` }); }
+});
+
+app.post('/api/apps/:id/restart', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  if (row.status === 'Expired') return res.status(410).json({ error: 'This app expired. Renew it first.' });
+  try {
+    await workers.controlDeployment(row, 'restart');
+    db.prepare("UPDATE deployments SET status = 'Running', last_started_at = datetime('now') WHERE id = ?").run(row.id);
+    res.json({ app: publicDeployment(db.prepare('SELECT * FROM deployments WHERE id = ?').get(row.id)) });
+  } catch (e) { res.status(502).json({ error: `Could not restart the app: ${e.message}` }); }
+});
+
+app.post('/api/apps/:id/renew', authMiddleware, (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  const user = getUserById(req.user.id);
+  const bot = loadBot(row.bot_id);
+  const renewCost = row.price_paid_coins != null ? row.price_paid_coins : (bot && bot.priceCoins != null ? bot.priceCoins : DEPLOY_COST);
+  const renewDays = row.duration_days != null ? row.duration_days : (bot && bot.durationDays != null ? bot.durationDays : DEPLOY_DAYS);
+  if (user.coins < renewCost) {
+    return res.status(402).json({ error: `Not enough coins. Renew costs ${renewCost} coins and you have ${user.coins}.`, coins: user.coins, cost: renewCost });
+  }
+  const base = Math.max(Date.now(), new Date(row.expires_at).getTime());
+  const expiresAt = new Date(base + renewDays * 24 * 60 * 60 * 1000).toISOString();
+  db.prepare('UPDATE users SET coins = coins - ? WHERE id = ?').run(renewCost, user.id);
+  db.prepare("UPDATE deployments SET expires_at = ?, status = CASE WHEN status = 'Expired' THEN 'Stopped' ELSE status END WHERE id = ?").run(expiresAt, row.id);
+  res.json({ app: publicDeployment(db.prepare('SELECT * FROM deployments WHERE id = ?').get(row.id)), coins: getUserById(user.id).coins });
+});
+
+app.delete('/api/apps/:id', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  try { await workers.controlDeployment(row, 'remove'); } catch (e) { console.warn('[delete] engine cleanup warning:', e.message); }
+  db.prepare('DELETE FROM deployments WHERE id = ?').run(row.id);
+  res.json({ ok: true });
+});
+
+// --- Logs: recent lines + live stream (SSE) ------------------------------------
+app.get('/api/apps/:id/logs', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  const lines = Math.min(Number(req.query.lines || 200), 1000);
+  const logs = await workers.getDeploymentLogs(row, lines);
+  res.json({ app: publicDeployment(row), logs });
+});
+
+app.get('/api/apps/:id/logs/stream', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive',
+  });
+  res.write(`data: ${JSON.stringify({ logs: await workers.getDeploymentLogs(row, 200) })}\n\n`);
+  const timer = setInterval(async () => {
+    try { res.write(`data: ${JSON.stringify({ logs: await workers.getDeploymentLogs(row, 200) })}\n\n`); }
+    catch (_e) { clearInterval(timer); }
+  }, 3000);
+  req.on('close', () => clearInterval(timer));
+});
+
+// --- Add Bot / MiniBot / Contact ------------------------------------------------
+app.post('/api/add-bot', authMiddleware, (req, res) => {
+  const { botName, version, description, repoUrl, authorName, authorWhatsapp, sessionPrefix } = req.body || {};
+  if (!botName || !version || !description || !repoUrl || !authorName || !authorWhatsapp) {
+    return res.status(400).json({ error: 'All fields except session prefix are required.' });
+  }
+  if (!/^https:\/\/github\.com\//.test(String(repoUrl))) {
+    return res.status(400).json({ error: 'GitHub repo URL must start with https://github.com/' });
+  }
+  const info = db.prepare(
+    `INSERT INTO bot_submissions (user_id, bot_name, version, description, repo_url, author_name, author_whatsapp, session_prefix)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(req.user.id, botName, version, description, repoUrl, authorName, authorWhatsapp, sessionPrefix || null);
+  res.status(201).json({ id: info.lastInsertRowid, status: 'pending', message: 'Submitted. All bots are reviewed before listing.' });
+});
+
+app.post('/api/minibot', authMiddleware, (req, res) => {
+  const { botName } = req.body || {};
+  if (!botName || String(botName).trim().length < 3) {
+    return res.status(400).json({ error: 'Enter a bot name (at least 3 characters).' });
+  }
+  const pairCode = String(Math.floor(10000000 + Math.random() * 90000000));
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  db.prepare('INSERT INTO minibot_codes (user_id, bot_name, pair_code, expires_at) VALUES (?, ?, ?, ?)')
+    .run(req.user.id, String(botName).trim(), pairCode, expiresAt);
+  res.status(201).json({
+    pairCode, expiresAt,
+    steps: [
+      'Enter a bot name above',
+      "Click 'Get Pair Code' to receive your 8-digit code",
+      'Open WhatsApp → Linked Devices → Link a Device',
+      'Enter the code to connect your bot',
+    ],
+    note: 'Pairing may take a few seconds. If the code expires, request a new one. (Real pairing needs the MiniBot runtime on the VPS — this code is generated and stored; the pairing handshake itself is a TODO for the MiniBot worker, see README.)',
+  });
+});
+
+app.post('/api/contact', (req, res) => {
+  const { name, email, message } = req.body || {};
+  if (!name || !email || !message) return res.status(400).json({ error: 'Name, email and message are all required.' });
+  const userId = req.headers.authorization ? null : null; // contact is public; no auth required
+  db.prepare('INSERT INTO contact_messages (user_id, name, email, message) VALUES (?, ?, ?, ?)')
+    .run(userId, name, email, message);
+  // No email is actually sent — messages are stored in the DB for the admin to read.
+  res.status(201).json({ ok: true, message: 'Message saved. We will get back to you.' });
+});
+
+// --- Expiry job: stop expired apps every 60 seconds ----------------------------
+async function expireApps() {
+  const expired = db.prepare(
+    "SELECT * FROM deployments WHERE status IN ('Running', 'Stopped') AND expires_at <= datetime('now')"
+  ).all();
+  for (const row of expired) {
+    try { await workers.controlDeployment(row, 'stop'); } catch (_e) { /* already stopped / gone */ }
+    db.prepare("UPDATE deployments SET status = 'Expired' WHERE id = ?").run(row.id);
+    console.log(`[expiry] ${row.app_name} expired and was stopped.`);
+  }
+}
+setInterval(expireApps, 60 * 1000);
+expireApps().catch((e) => console.error('[expiry] initial run failed:', e.message));
+
+// --- Worker health poller: every 60s ping enabled workers, update status/RAM,
+// and mark deployments on a paused/offline worker as Paused (not deleted).
+// Waking the worker back up is keep-it-alive's job (see docs/MULTI_WORKER.md).
+setInterval(() => { workers.pingAllWorkers().catch((e) => console.error('[workers] poll failed:', e.message)); }, 60 * 1000);
+workers.pingAllWorkers().catch((e) => console.error('[workers] initial poll failed:', e.message));
+
+// --- Frontend (plain HTML/CSS/JS, no build step) --------------------------------
+app.use(express.static(path.join(__dirname, '..', 'public')));
+app.get('*', (_req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+
+app.listen(PORT, () => {
+  console.log(`Varnox Host running on http://localhost:${PORT} (engine: ${engine.getEngine()})`);
+  if (process.env.JWT_SECRET === undefined) console.log('Set JWT_SECRET in .env before going live.');
+});
+
+module.exports = app;
