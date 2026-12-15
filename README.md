@@ -88,7 +88,7 @@ there must be one source of truth.
 
 | Method | Endpoint | What it does |
 |---|---|---|
-| POST | /auth/register | Gmail-only, password ≥ 6, new user gets 3 coins |
+| POST | /auth/register | Gmail-only, password ≥ 6, optional username (3–30 chars, unique) + provider `email`/`google`/`github`, new user gets 3 coins |
 | POST | /auth/login | Gmail + password → JWT (7 days) |
 | GET | /me, /bots, /overview | Profile, bot catalog (Elite Pro V1 only until the admin adds more), stats |
 | POST | /coins/claim | Daily +2, once per 24 h |
@@ -128,6 +128,36 @@ there must be one source of truth.
 
 Auth: `Authorization: Bearer <JWT>` on every endpoint except register, login,
 bots, packs, contact and the M-Pesa callback.
+
+## Login — Blacklord signing theme
+
+The login page (`public/index.html` `#view-login`, styled in
+`public/styles.css`, wired in `public/app.js`) uses the Blacklord signing
+theme from `blacklorddev15/theme`: dark navy background, emerald green
+buttons, pill username/email and password fields with icons, a "Welcome
+Back!" heading, **Sign in with Google** (white button) and **Sign in with
+GitHub** (dark button), an "or use email" divider, a show/hide password
+toggle, a Forgot password view, a Log In button, and a "Don't have an
+account? Create account" link.
+
+- **Log in:** Gmail + password calls `POST /api/auth/login`. If no account
+  exists for that Gmail, the same form registers one (`POST
+  /api/auth/register`) — the old behaviour, unchanged.
+- **Create account:** username (3–30 chars, letters/numbers/`_`/`-`),
+  Gmail address, password (min 6). The username is stored on the user
+  (`users.username`, unique, nullable) and the dashboard greets the user
+  by username when one is set.
+- **Google / GitHub sign-up:** there is **no real OAuth backend**, so the
+  buttons do not sign anyone in with Google or GitHub. Tapping one opens a
+  **Choose a Username** step, then the create-account form with that
+  username prefilled and the provider noted. The account is still created
+  with a Gmail address and password, and the provider (`google` or
+  `github`, default `email`) is stored on the user (`users.provider`).
+  Register rejects a username already taken by another user (409).
+- **Forgot password:** the view says plainly that password reset is not
+  available yet — no reset email is sent and no reset endpoint exists.
+
+Gmail-only and min-6-password rules are unchanged.
 
 Admin endpoints return **403** for any logged-in user who is not an admin.
 
@@ -443,6 +473,7 @@ setting is missing, deploys fail cleanly instead of pretending to work.
   must be mounted (it is in `docker-compose.yml`).
 - `BOT_REPO_NOT_CONFIGURED` → that bot has no repo URL in the `bots` table (add it from the Admin section).
 - `402 Not enough coins` → the user needs that bot's price in coins: daily claim, redeem code, or purchase.
-- Login fails with `No account found` → the user must register first (same form does both).
+- Login fails with `No account found` → the user must register first (use the Create account view, or the Log In form's register fallback).
+- Register fails with `That username is already taken` → pick a different username; usernames are unique across accounts.
 - Logs empty right after deploy → the container is still running `npm install`; refresh after a few seconds.
 - `npm install` inside a bot container fails → that bot's repo is broken or private; check its logs.
