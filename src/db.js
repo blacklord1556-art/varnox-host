@@ -156,6 +156,18 @@ if (!hasColumn('users', 'is_admin')) {
   // Back-compat alias: 1 when role = 'admin', 0 otherwise. Kept in sync below.
   db.exec("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0");
 }
+// Username + sign-up provider (added 2026-12-16, Blacklord signing theme):
+// username is nullable so accounts created before this step keep working.
+// provider is 'email' for Gmail/password accounts, 'google' or 'github'
+// when the user came in through that sign-up button — there is no real
+// OAuth backend, the account is still created with Gmail + password.
+if (!hasColumn('users', 'username')) {
+  db.exec("ALTER TABLE users ADD COLUMN username TEXT");
+}
+if (!hasColumn('users', 'provider')) {
+  db.exec("ALTER TABLE users ADD COLUMN provider TEXT NOT NULL DEFAULT 'email'");
+}
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL");
 if (!hasColumn('redeem_codes', 'note')) {
   // Optional admin note: who the code is for / what it is for.
   db.exec("ALTER TABLE redeem_codes ADD COLUMN note TEXT NOT NULL DEFAULT ''");
