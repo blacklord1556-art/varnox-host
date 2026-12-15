@@ -1,0 +1,70 @@
+# Varnox Host — Caddy reverse proxy on a VERTEX NODES VPS (proxy only)
+#
+# Use this file when the CENTRAL Varnox site runs on InstaBox (Node on
+# port 3000 on the InstaBox machine) and the custom domain is served by
+# a free Vertex Nodes VPS acting as the proxy host only — no bots run on
+# this VPS, it only forwards traffic. A proxy-only job needs ~50 MB of
+# RAM, so Vertex's free 4 GB / 2 vCPU / 50 GB VPS is far more than
+# enough (a 1 GB VPS would already do it).
+#
+# This is Path B in proxy/vertex/README.md: you bought a dedicated
+# IPv4 for the Vertex VPS (2,500 BOLTs, one-time) and your domain's A
+# record points at that IPv4. Caddy gets the Let's Encrypt certificate
+# for your domain automatically — no certbot step.
+#
+# If you did NOT buy an IPv4 (free Vertex = IPv6 only, an A record
+# cannot point at it), do NOT use this file. Use Path A instead:
+# proxy/vertex/nginx-tunnel.conf + a Cloudflare Tunnel — see
+# proxy/vertex/README.md. The two paths are not interchangeable.
+#
+# Placeholders — replace ALL of them, do not hardcode a real machine ID:
+#   YOUR_DOMAIN
+#       Your custom domain, for example varnox.blacklord.tech.
+#   3000-INSTABOX_ID.instabox.tech
+#       The published URL of port 3000 on the central InstaBox machine.
+#       INSTABOX_ID is the machine ID WITHOUT the "m_" prefix.
+#       Example: machine m_abc123...  ->  3000-abc123....instabox.tech
+#       Publish port 3000 on that machine first (InstaBox dashboard or
+#       CLI), and copy the exact URL it gives you. No real machine ID is
+#       written in this template.
+#
+# THE CRITICAL RULE — read this before changing anything:
+# InstaBox routes a request to the right published port BY THE HOST
+# HEADER. The proxy must therefore send the port's OWN hostname as Host
+# — 3000-INSTABOX_ID.instabox.tech — NOT your custom domain. If you send
+# Host: YOUR_DOMAIN to InstaBox, InstaBox cannot route it and the site
+# will not load. Your custom domain is carried separately, in
+# X-Original-Host, so the Node app can still see which domain the
+# visitor used. The upstream is reached over HTTPS on port 443
+# (reverse_proxy https://... sets TLS + SNI to the upstream hostname).
+#
+# Run on the VERTEX VPS (the proxy host), NOT on the InstaBox machine:
+#   sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https
+#   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+#   curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+#   sudo apt update && sudo apt install -y caddy
+#   sudo cp proxy/vertex/Caddyfile /etc/caddy/Caddyfile
+#   # Replace YOUR_DOMAIN and 3000-INSTABOX_ID.instabox.tech in it.
+#   sudo systemctl reload caddy
+# Caddy will then fetch a certificate for YOUR_DOMAIN automatically
+# (port 80 must be reachable on the Vertex IPv4 for the challenge).
+# Check it with:
+#   curl https://YOUR_DOMAIN/api/health
+
+YOUR_DOMAIN {
+    reverse_proxy https://3000-INSTABOX_ID.instabox.tech {
+        # CRITICAL: Host must be the InstaBox port hostname, not YOUR_DOMAIN.
+        header_up Host 3000-INSTABOX_ID.instabox.tech
+        # Your custom domain, carried separately for the backend to see.
+        header_up X-Original-Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+        # Live logs use Server-Sent Events: do not buffer the stream.
+        flush_interval -1
+        # If the published InstaBox port is PRIVATE, uncomment the next
+        # line and replace INSTABOX_PORT_TOKEN with the token InstaBox
+        # shows for that port. Leave it commented out for a public port.
+        # header_up Authorization "Bearer INSTABOX_PORT_TOKEN"
+    }
+}
