@@ -1,0 +1,26 @@
+# Varnox Host — Cloudflare Worker proxy
+# No VPS, no boxd, no Cloudflare Tunnel / Zero Trust.
+# The Worker runs on Cloudflare and forwards varnox.blacklord.tech
+# to the central Varnox site on InstaBox (see worker.js).
+
+name = "varnox-proxy"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# The route requires the domain blacklord.tech to be active on
+# Cloudflare (nameservers pointing at Cloudflare, zone Active).
+# Cloudflare then serves varnox.blacklord.tech and routes it to
+# this Worker; the Worker forwards it to the InstaBox URL.
+# No A record is needed for this route — the route IS the DNS.
+# If you deploy from the dashboard instead of wrangler, add the
+# same route there: Workers & Pages → varnox-proxy → Settings →
+# Triggers → Add route: varnox.blacklord.tech/*
+routes = [
+  { pattern = "varnox.blacklord.tech/*", zone_name = "blacklord.tech" },
+]
+
+# Optional, private published port only:
+# If port 3000 is published as PRIVATE in InstaBox, add the token
+# as a Worker secret (never in this file):
+#   wrangler secret put INSTABOX_PORT_TOKEN
+# Then uncomment the matching block in worker.js.
