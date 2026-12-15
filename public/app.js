@@ -22,6 +22,7 @@ async function api(path, opts = {}) {
 
 function show(view) {
   ['landing', 'login', 'dash'].forEach((v) => $('#view-' + v).classList.toggle('hidden', v !== view));
+  if (view === 'login' && typeof showAuthView === 'function') showAuthView('login');
   window.scrollTo(0, 0);
 }
 function showPage(page) {
@@ -50,10 +51,78 @@ $('#menu-btn').addEventListener('click', openDrawer);
 $('#scrim').addEventListener('click', closeDrawer);
 $('#nav-redeem').addEventListener('click', () => { showPage('overview'); setTimeout(() => $('#redeem-code').focus(), 50); });
 
-$('#toggle-pw').addEventListener('click', () => {
-  const pw = $('#password');
-  pw.type = pw.type === 'password' ? 'text' : 'password';
-  $('#toggle-pw').textContent = pw.type === 'password' ? 'Show password' : 'Hide password';
+function bindPwToggle(btnId, inputId) {
+  const btn = $(btnId); if (!btn) return;
+  btn.addEventListener('click', () => {
+    const pw = $(inputId);
+    pw.type = pw.type === 'password' ? 'text' : 'password';
+    btn.setAttribute('aria-label', pw.type === 'password' ? 'Show password' : 'Hide password');
+  });
+}
+bindPwToggle('#toggle-pw', '#password');
+bindPwToggle('#toggle-reg-pw', '#reg-password');
+
+// --- Blacklord signing theme: login / create account / choose username / forgot ---
+let authProvider = 'email'; // provider stored on the account created from this form
+let pendingProvider = null; // provider tapped on a Google/GitHub button, awaiting a username
+const USERNAME_RE = /^[A-Za-z0-9_-]{3,30}$/;
+function showAuthView(name) {
+  ['login', 'register', 'username', 'forgot'].forEach((v) => {
+    const el = $('#auth-' + v); if (el) el.classList.toggle('hidden', v !== name);
+  });
+  window.scrollTo(0, 0);
+}
+function providerLabel(p) { return p === 'google' ? 'Google' : p === 'github' ? 'GitHub' : 'email'; }
+// Google/GitHub buttons (on both the login and create-account views) are NOT
+// real OAuth — there is no OAuth backend. They go to Choose a Username, then
+// to the create-account form with that username prefilled and the provider noted.
+$$('.oauth-btn[data-provider]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    pendingProvider = btn.dataset.provider;
+    $('#username-subtitle').textContent = 'You chose ' + providerLabel(pendingProvider) + ' — now pick a username for your account.';
+    showAuthView('username');
+    setTimeout(() => $('#choose-username').focus(), 50);
+  });
+});
+$('#show-register').addEventListener('click', () => { authProvider = 'email'; $('#register-provider-note').classList.add('hidden'); showAuthView('register'); });
+$('#show-login-from-register').addEventListener('click', () => showAuthView('login'));
+$('#forgot-link').addEventListener('click', () => showAuthView('forgot'));
+$('#forgot-back').addEventListener('click', () => showAuthView('login'));
+$('#username-back').addEventListener('click', () => showAuthView('register'));
+$('#username-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#choose-username').value.trim();
+  const err = $('#username-error');
+  if (!USERNAME_RE.test(name)) {
+    err.textContent = 'Username must be 3-30 characters (letters, numbers, _ or -).';
+    err.classList.remove('hidden');
+    return;
+  }
+  err.classList.add('hidden');
+  authProvider = pendingProvider || 'email';
+  $('#reg-username').value = name;
+  const note = $('#register-provider-note');
+  note.textContent = 'Signing up with ' + providerLabel(authProvider) + ' — finish creating your account with your Gmail address and password.';
+  note.classList.remove('hidden');
+  showAuthView('register');
+  setTimeout(() => $('#reg-email').focus(), 50);
+});
+$('#register-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = $('#reg-username').value.trim();
+  const email = $('#reg-email').value.trim();
+  const password = $('#reg-password').value;
+  const err = $('#register-error');
+  err.classList.add('hidden');
+  $('#register-submit').disabled = true;
+  try {
+    const data = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, username, provider: authProvider }) });
+    token = data.token; user = data.user;
+    localStorage.setItem('varnox_token', token);
+    enterDashboard();
+  } catch (e2) {
+    err.textContent = e2.message; err.classList.remove('hidden');
+  } finally { $('#register-submit').disabled = false; }
 });
 
 $('#auth-form').addEventListener('submit', async (e) => {
@@ -98,8 +167,9 @@ async function enterDashboard() {
     user = me.user;
   } catch (_e) { /* token may be stale; overview will surface it */ }
   if (user) {
-    $('#greeting').textContent = greeting() + ', ' + user.email.split('@')[0];
-    $('#avatar').textContent = (user.email[0] || 'b').toLowerCase();
+    const displayName = user.username || user.email.split('@')[0];
+    $('#greeting').textContent = greeting() + ', ' + displayName;
+    $('#avatar').textContent = (displayName[0] || 'b').toLowerCase();
     // Admin link is visible ONLY to admins (role comes from /api/me JWT).
     const isAdmin = user.role === 'admin' || user.is_admin === 1;
     $('#admin-drawer-link').classList.toggle('hidden', !isAdmin);
