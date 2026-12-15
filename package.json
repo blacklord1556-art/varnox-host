@@ -1,0 +1,23 @@
+{
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "better-sqlite3": "^12.4.1",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "ws": "^8.18.0"
+  },
+  "description": "Varnox Host \u2014 real WhatsApp bot hosting: users log in, pick a bot, enter app name + session ID, deploy with coins, and watch live logs. Deploys run in Docker (default) or Pterodactyl (optional).",
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "main": "src/server.js",
+  "name": "varnox-host",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "worker": "node worker/agent.js",
+    "make-admin": "node scripts/make-admin.js"
+  },
+  "version": "1.0.0"
+}
