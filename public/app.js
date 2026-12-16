@@ -1,5 +1,10 @@
 // Varnox Host frontend — plain JS, every call goes to the real /api backend.
 // No demo login, no fake data: if the backend is down, the UI shows the error.
+// API_BASE: when the frontend is served by the backend itself (same origin,
+// the normal VPS install) this stays ''. When the frontend is hosted
+// separately (e.g. Vercel at varnox.blacklord.tech) set it in
+// public/index.html to the backend URL, e.g. 'https://api.varnox.blacklord.tech'.
+const API_BASE = (window.VARNOX_API_BASE || '').replace(/\/$/, '');
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => document.querySelectorAll(s);
 let token = localStorage.getItem('varnox_token') || null;
@@ -9,9 +14,11 @@ let apps = [];
 let appFilter = 'all';
 let selectedPack = null;
 let logsTimer = null;
+let oauthConfigured = { google: false, github: false };
+let pendingOAuthToken = null; // from ?oauth_pending= after an OAuth callback
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(API_BASE + path, {
     ...opts,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) },
   });
@@ -73,15 +80,36 @@ function showAuthView(name) {
   window.scrollTo(0, 0);
 }
 function providerLabel(p) { return p === 'google' ? 'Google' : p === 'github' ? 'GitHub' : 'email'; }
-// Google/GitHub buttons (on both the login and create-account views) are NOT
-// real OAuth — there is no OAuth backend. They go to Choose a Username, then
-// to the create-account form with that username prefilled and the provider noted.
+function oauthError(msg) {
+  const err = $('#auth-error');
+  if (err) { err.textContent = msg; err.classList.remove('hidden'); }
+  show('login'); showAuthView('login');
+}
+// Real OAuth: the buttons go to the backend, which redirects to
+// Google/GitHub. On the LOGIN view that is direct (returning users have
+// no username to pick). On the CREATE-ACCOUNT view the button first
+// asks for a username (Choose a Username), and that username is carried
+// to the provider in the OAuth state, so a new account is created at once.
+// If a provider is not configured in the backend .env, the button says
+// so honestly instead of sending the user nowhere.
 $$('.oauth-btn[data-provider]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    pendingProvider = btn.dataset.provider;
-    $('#username-subtitle').textContent = 'You chose ' + providerLabel(pendingProvider) + ' — now pick a username for your account.';
-    showAuthView('username');
-    setTimeout(() => $('#choose-username').focus(), 50);
+    const provider = btn.dataset.provider;
+    if (!oauthConfigured[provider]) {
+      oauthError(providerLabel(provider) + ' login is not set up yet — the admin needs to add ' +
+        (provider === 'google' ? 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET' : 'GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET') +
+        ' to the backend .env. You can still sign in with Gmail + password below.');
+      return;
+    }
+    pendingProvider = provider;
+    // Which view is this button on? Login = direct OAuth, register = username first.
+    if (btn.closest('#auth-register')) {
+      $('#username-subtitle').textContent = 'You chose ' + providerLabel(provider) + ' — now pick a username for your account.';
+      showAuthView('username');
+      setTimeout(() => $('#choose-username').focus(), 50);
+    } else {
+      window.location.href = API_BASE + '/api/auth/' + provider;
+    }
   });
 });
 $('#show-register').addEventListener('click', () => { authProvider = 'email'; $('#register-provider-note').classList.add('hidden'); showAuthView('register'); });
@@ -89,7 +117,7 @@ $('#show-login-from-register').addEventListener('click', () => showAuthView('log
 $('#forgot-link').addEventListener('click', () => showAuthView('forgot'));
 $('#forgot-back').addEventListener('click', () => showAuthView('login'));
 $('#username-back').addEventListener('click', () => showAuthView('register'));
-$('#username-form').addEventListener('submit', (e) => {
+$('#username-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('#choose-username').value.trim();
   const err = $('#username-error');
@@ -99,11 +127,27 @@ $('#username-form').addEventListener('submit', (e) => {
     return;
   }
   err.classList.add('hidden');
-  authProvider = pendingProvider || 'email';
+  // Case 1: we just came back from Google/GitHub and still need a username.
+  if (pendingOAuthToken) {
+    try {
+      const data = await api('/api/auth/oauth/complete', { method: 'POST', body: JSON.stringify({ pendingToken: pendingOAuthToken, username: name }) });
+      token = data.token; user = data.user;
+      localStorage.setItem('varnox_token', token);
+      pendingOAuthToken = null;
+      enterDashboard();
+    } catch (e2) {
+      err.textContent = e2.message; err.classList.remove('hidden');
+    }
+    return;
+  }
+  // Case 2: username picked BEFORE OAuth (create-account view) — go to the provider now.
+  if (pendingProvider) {
+    window.location.href = API_BASE + '/api/auth/' + pendingProvider + '?username=' + encodeURIComponent(name);
+    return;
+  }
+  // Case 3: plain email sign-up (kept for the old path).
+  authProvider = 'email';
   $('#reg-username').value = name;
-  const note = $('#register-provider-note');
-  note.textContent = 'Signing up with ' + providerLabel(authProvider) + ' — finish creating your account with your Gmail address and password.';
-  note.classList.remove('hidden');
   showAuthView('register');
   setTimeout(() => $('#reg-email').focus(), 50);
 });
@@ -758,7 +802,36 @@ window.adminDeleteDeployment = async function (id) {
 };
 
 // Boot: if a token is saved, go straight to the dashboard; otherwise landing.
+// Also handles the OAuth return: ?oauth_token= (logged in), ?oauth_pending=
+// (new user — pick a username), ?oauth_error= (show the reason on the login view).
 (async () => {
+  // Which OAuth providers are actually configured on this backend.
+  try { oauthConfigured = await api('/api/auth/oauth/config'); } catch (_e) { /* backend down — login form will surface it */ }
+  const params = new URLSearchParams(window.location.search);
+  const oauthToken = params.get('oauth_token');
+  const oauthPending = params.get('oauth_pending');
+  const oauthErrorMsg = params.get('oauth_error');
+  // Clean the OAuth query out of the address bar (tokens must not linger in history).
+  if (oauthToken || oauthPending || oauthErrorMsg) {
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+  if (oauthToken) {
+    token = oauthToken;
+    localStorage.setItem('varnox_token', token);
+    try { await api('/api/me'); enterDashboard(); return; }
+    catch (_e) { token = null; localStorage.removeItem('varnox_token'); }
+  }
+  if (oauthPending) {
+    pendingOAuthToken = oauthPending;
+    pendingProvider = params.get('oauth_provider') || null;
+    const email = params.get('oauth_email') || '';
+    $('#username-subtitle').textContent = 'You signed in with ' +
+      (pendingProvider ? providerLabel(pendingProvider) : 'Google/GitHub') +
+      (email ? ' as ' + email : '') + ' — now pick a username to finish.';
+    show('login'); showAuthView('username');
+    return;
+  }
+  if (oauthErrorMsg) { oauthError(oauthErrorMsg); return; }
   if (token) {
     try { await api('/api/me'); enterDashboard(); return; }
     catch (_e) { token = null; localStorage.removeItem('varnox_token'); }
