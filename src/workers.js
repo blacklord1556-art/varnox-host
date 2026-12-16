@@ -222,6 +222,15 @@ async function controlDeployment(dep, action) {
   return engine.control(dep, action);
 }
 
+async function sendCommand(dep, command) {
+  if (dep.worker_id) {
+    const worker = getWorker(dep.worker_id);
+    if (!worker) throw new Error('WORKER_GONE: the worker this app ran on no longer exists.');
+    return callWorker(worker, `/apps/${encodeURIComponent(dep.app_name)}/command`, { method: 'POST', timeoutMs: 15000, body: { command } });
+  }
+  return engine.sendCommand(dep.app_name, command);
+}
+
 async function getDeploymentLogs(dep, lines = 200) {
   if (dep.worker_id) {
     const worker = getWorker(dep.worker_id);
@@ -337,6 +346,6 @@ module.exports = {
   maskSecret, publicWorker, listWorkers, getWorker, getWorkerPublic,
   usedRamFromDeployments, runningCount,
   callWorker, workerHealth, pickWorker, deployToWorker,
-  controlDeployment, getDeploymentLogs, getDeploymentStatus,
+  controlDeployment, getDeploymentLogs, getDeploymentStatus, sendCommand,
   pingWorker, pingAllWorkers, getInstaBoxStatus,
 };
