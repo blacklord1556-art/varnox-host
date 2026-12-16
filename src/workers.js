@@ -151,6 +151,11 @@ async function workerHealth(worker) {
 // falls back to local once workers are configured).
 // - Pterodactyl bots do not use workers at all (central Pterodactyl engine).
 // - Docker bots prefer type docker/instabox workers with the most free RAM.
+// - "Free RAM" is the machine's REAL free RAM: total RAM (auto-detected from
+//   the worker's /health on Ping, or typed in Admin as a fallback) minus the
+//   RAM the worker itself reports as used (ramUsedMb from /health, refreshed
+//   by the 60-second poller). Only when the worker has not been seen recently
+//   do we fall back to counting RAM used by Varnox deployments in the DB.
 // - A worker counts if it is enabled and online, or unknown but seen in the
 //   last 5 minutes (its last health check may just be stale).
 function pickWorker(bot) {
@@ -161,10 +166,19 @@ function pickWorker(bot) {
   const now = Date.now();
   const candidates = rows
     .map((w) => {
-      const seenMs = w.last_seen_at ? now - new Date(w.last_seen_at).getTime() : Infinity;
+      // last_seen_at is stored by SQLite datetime('now') — UTC, no timezone
+      // marker. Parse it as UTC, or "seen 3 hours ago" would be wrong on a
+      // server whose local timezone is not UTC (e.g. Africa/Nairobi).
+      const seenRaw = w.last_seen_at ? String(w.last_seen_at) : '';
+      const seenMs = seenRaw ? now - Date.parse(seenRaw.includes('T') ? seenRaw : seenRaw.replace(' ', 'T') + 'Z') : Infinity;
       const reachable = w.status === 'online' || (w.status === 'unknown' && seenMs <= 5 * 60 * 1000);
-      const used = usedRamFromDeployments(w.id);
-      return { worker: w, reachable, free: (w.total_ram_mb || 8192) - used };
+      // Real free RAM first: the worker's own /health report (stored by the
+      // poller in used_ram_mb). Fall back to the DB deployment sum only when
+      // there is no recent health report.
+      const used = (w.status === 'online' && Number.isInteger(w.used_ram_mb) && seenMs <= 5 * 60 * 1000)
+        ? w.used_ram_mb
+        : usedRamFromDeployments(w.id);
+      return { worker: w, reachable, free: Math.max(0, (w.total_ram_mb || 8192) - used) };
     })
     .filter((c) => c.reachable && c.free >= needMb)
     .sort((a, b) => b.free - a.free);
@@ -294,9 +308,12 @@ async function pingWorker(worker) {
     const health = await workerHealth(worker);
     const apps = Array.isArray(health.apps) ? health.apps.length : Number(health.apps) || runningCount(worker.id);
     const used = Number.isInteger(health.ramUsedMb) ? health.ramUsedMb : usedRamFromDeployments(worker.id);
+    // Store the machine's REAL total RAM too (from its /health) — the Total
+    // RAM typed in Admin is only a fallback until the first Ping.
+    const total = Number.isInteger(health.ramTotalMb) ? health.ramTotalMb : null;
     db.prepare(
-      "UPDATE workers SET status = 'online', used_ram_mb = ?, active_apps = ?, last_seen_at = datetime('now') WHERE id = ?"
-    ).run(used, apps, worker.id);
+      "UPDATE workers SET status = 'online', used_ram_mb = ?, total_ram_mb = COALESCE(?, total_ram_mb), active_apps = ?, last_seen_at = datetime('now') WHERE id = ?"
+    ).run(used, total, apps, worker.id);
     // Worker is back: Paused deployments become Stopped so the user can start them.
     db.prepare("UPDATE deployments SET status = 'Stopped' WHERE worker_id = ? AND status = 'Paused'").run(worker.id);
     return { ok: true, health };
