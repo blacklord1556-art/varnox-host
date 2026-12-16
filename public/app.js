@@ -306,7 +306,7 @@ window.openConfigure = function (botId) {
         <p class="muted" style="font-size:12px;margin-top:4px">Default prefix for bot commands</p>
         ${has('ownerNumber') ? '<label>Owner Number</label><input name="ownerNumber" placeholder="2547XXXXXXXX"><p class="muted" style="font-size:12px;margin-top:4px">Your WhatsApp number with country code</p>' : ''}
         ${has('autoReadStatus') ? '<label><input type="checkbox" name="autoReadStatus" checked style="width:auto"> Auto Read Status</label><label><input type="checkbox" name="autoViewStatus" checked style="width:auto"> Auto View Status</label>' : ''}
-        <p style="color:#10b981;font-weight:700;margin-top:14px">COST: ${(b.priceCoins != null ? b.priceCoins : 30)} COINS / ${(b.durationDays != null ? b.durationDays : 30)} DAYS</p>
+        <p style="color:#d9822b;font-weight:700;margin-top:14px">COST: ${(b.priceCoins != null ? b.priceCoins : 30)} COINS / ${(b.durationDays != null ? b.durationDays : 30)} DAYS</p>
         <div style="height:12px"></div>
         <button class="btn btn-green btn-block" type="submit">Deploy Now</button>
         <button class="btn btn-ghost btn-block" type="button" onclick="document.getElementById('configure-wrap').innerHTML=''">Change</button>
@@ -416,8 +416,8 @@ async function loadPacks() {
 }
 window.selectPack = function (coins, el) {
   selectedPack = coins;
-  $$('#packs .bot').forEach((x) => x.style.borderColor = '#334155');
-  el.style.borderColor = '#10b981';
+  $$('#packs .bot').forEach((x) => x.style.borderColor = '#1e293b');
+  el.style.borderColor = '#2ecc71';
 };
 $('#pay-btn').addEventListener('click', async () => {
   const msg = $('#pay-msg'); msg.innerHTML = '';
