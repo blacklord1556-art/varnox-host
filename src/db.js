@@ -199,6 +199,13 @@ if (!hasColumn('bots', 'platform_shim')) {
   db.exec("ALTER TABLE bots ADD COLUMN platform_shim INTEGER NOT NULL DEFAULT 0");
   db.exec("UPDATE bots SET platform_shim = 1 WHERE id = 'cypherx'");
 }
+// Per-bot pairing site (added 2026-12-16): the URL where users get this
+// bot's session ID. Set by the admin in Admin → Bots; empty means no
+// pairing button for that bot, except TALKLESS bots, which default to
+// the user's own pair site (see publicBot below).
+if (!hasColumn('bots', 'pair_site_url')) {
+  db.exec("ALTER TABLE bots ADD COLUMN pair_site_url TEXT NOT NULL DEFAULT ''");
+}
 for (const [col, def] of [
   ['price_coins', "INTEGER NOT NULL DEFAULT 30"],
   ['duration_days', "INTEGER NOT NULL DEFAULT 30"],
@@ -245,6 +252,11 @@ function publicBot(row) {
   const priceCoins = Number.isInteger(row.price_coins) ? row.price_coins : 30;
   const durationDays = Number.isInteger(row.duration_days) && row.duration_days >= 1 ? row.duration_days : 30;
   const memoryMb = Number.isInteger(row.memory_mb) ? row.memory_mb : 512;
+  // Pairing site: the admin-set URL if there is one; TALKLESS bots fall
+  // back to the user's own pair site, other bots with no URL get none.
+  const pairSiteUrl = (row.pair_site_url || '').trim()
+    || (String(row.session_prefix || '').toUpperCase().startsWith('TALKLESS')
+        ? 'https://talkless-pair-site.onrender.com/' : '');
   return {
     id: row.id,
     name: row.name,
@@ -268,6 +280,8 @@ function publicBot(row) {
     engine: row.engine || 'docker',
     platformShim: !!row.platform_shim,
     platform_shim: row.platform_shim ? 1 : 0,
+    pairSiteUrl,
+    pair_site_url: pairSiteUrl,
     fields,
     createdAt: row.created_at,
   };
