@@ -424,6 +424,34 @@ app.post('/api/apps/:id/restart', authMiddleware, async (req, res) => {
   } catch (e) { res.status(502).json({ error: `Could not restart the app: ${e.message}` }); }
 });
 
+// Recover: the bot logged out on WhatsApp (dead session). The owner pastes a
+// fresh session ID and the SAME app is redeployed with it — same app name,
+// same expiry, no coins. The old session is only replaced once the redeploy
+// succeeds, so a failed recover can simply be tried again.
+app.post('/api/apps/:id/recover', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  if (row.status === 'Expired') return res.status(410).json({ error: 'This app expired. Renew it first.' });
+  const sessionId = String(((req.body || {}).sessionId) || '').trim();
+  if (!sessionId || sessionId.length < 8) return res.status(400).json({ error: 'Paste a valid session ID (at least 8 characters).' });
+  const bot = loadBot(row.bot_id);
+  if (!bot) return res.status(400).json({ error: 'Unknown bot for this app.' });
+  const dep = { ...row, session_id: sessionId };
+  db.prepare("UPDATE deployments SET status = 'Deploying' WHERE id = ?").run(row.id);
+  try {
+    const worker = row.worker_id ? workers.getWorker(row.worker_id) : null;
+    const result = worker
+      ? await workers.deployToWorker(worker, dep, bot)
+      : await engine.deploy(dep, bot);
+    db.prepare("UPDATE deployments SET session_id = ?, status = 'Running', container_id = ?, server_id = ?, last_started_at = datetime('now') WHERE id = ?")
+      .run(sessionId, result.containerId || null, result.serverId || null, row.id);
+    res.json({ app: publicDeployment(db.prepare('SELECT * FROM deployments WHERE id = ?').get(row.id)) });
+  } catch (e) {
+    db.prepare("UPDATE deployments SET status = 'Stopped' WHERE id = ?").run(row.id);
+    console.error('[recover] failed for', row.app_name, e.message);
+    res.status(502).json({ error: e.message || 'Recover failed. Try again with a fresh session ID.' });
+  }
+});
+
 app.post('/api/apps/:id/renew', authMiddleware, (req, res) => {
   const row = loadOwnedApp(req, res); if (!row) return;
   const user = getUserById(req.user.id);
