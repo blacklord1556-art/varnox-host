@@ -133,12 +133,17 @@ async function deploy(body) {
   );
   fs.writeFileSync(path.join(workdir, '.env'), envLines.join('\n') + '\n');
   const useShim = !!(body && (body.platformShim ?? body.platform_shim));
-  if (useShim) {
-    fs.writeFileSync(path.join(__dirname, '..', 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
+  const platformLabel = String((body && (body.platformLabel ?? body.platform_label)) || '').trim();
+  const useLabel = platformLabel.length > 0;
+  if (useShim || useLabel) {
+    const shimLines = ['// Varnox shim: change what the bot reports as its platform.'];
+    if (useShim) shimLines.push("try { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}");
+    if (useLabel) shimLines.push(`try { require('os').platform = function () { return ${JSON.stringify(platformLabel)}; }; } catch (_e) {}`);
+    fs.writeFileSync(path.join(__dirname, '..', 'varnox-platform.js'), shimLines.join('\n') + '\n');
   }
   const memory = Number.isInteger(memoryMb) && memoryMb >= 128 && memoryMb <= 2048 ? memoryMb : 512;
   let cmd = typeof startCommand === 'string' && startCommand.trim() ? startCommand.trim() : 'node .';
-  if (useShim && /^node\s/.test(cmd) && !cmd.includes('varnox-platform.js')) {
+  if ((useShim || useLabel) && /^node\s/.test(cmd) && !cmd.includes('varnox-platform.js')) {
     cmd = cmd.replace(/^node\s/, 'node -r /varnox-platform.js ');
   }
   appendLog(appName, `[varnox-worker] Starting container ${name} (${BOT_IMAGE}, ${memory}MB, start: ${cmd}) ...`);
@@ -150,7 +155,7 @@ async function deploy(body) {
     '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0',
     '--env', 'npm_config_strict_ssl=false',
     '-v', `${workdir}:/app`,
-    ...(useShim ? ['-v', `${path.join(__dirname, '..', 'varnox-platform.js')}:/varnox-platform.js:ro`] : []), '-w', '/app',
+    ...(useShim || useLabel ? ['-v', `${path.join(__dirname, '..', 'varnox-platform.js')}:/varnox-platform.js:ro`] : []), '-w', '/app',
     BOT_IMAGE, 'sh', '-c', `npm install --omit=dev --no-audit --no-fund --strict-ssl=false --ignore-scripts; ${cmd}`,
   ]);
   startLogStream(appName, name);
