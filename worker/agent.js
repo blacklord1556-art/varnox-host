@@ -122,7 +122,10 @@ async function deploy(body) {
   fs.writeFileSync(path.join(workdir, '.env'), envLines.join('\n') + '\n');
   fs.writeFileSync(path.join(workdir, 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
   const memory = Number.isInteger(memoryMb) && memoryMb >= 128 && memoryMb <= 2048 ? memoryMb : 512;
-  const cmd = typeof startCommand === 'string' && startCommand.trim() ? startCommand.trim() : 'node .';
+  let cmd = typeof startCommand === 'string' && startCommand.trim() ? startCommand.trim() : 'node .';
+  if (/^node\s/.test(cmd) && !cmd.includes('varnox-platform.js')) {
+    cmd = cmd.replace(/^node\s/, 'node -r ./varnox-platform.js ');
+  }
   appendLog(appName, `[varnox-worker] Starting container ${name} (${BOT_IMAGE}, ${memory}MB, start: ${cmd}) ...`);
   const { stdout } = await execFileAsync('docker', [
     'run', '-d', '--name', name,
