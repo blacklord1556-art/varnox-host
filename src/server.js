@@ -12,6 +12,7 @@ const { getBots, getBot, getCoinPacks, getCoinPackByCoins } = db;
 const { signToken, authMiddleware, requireAdmin, isGmail, syncAdminRole } = require('./auth');
 const engine = require('./engine');
 const workers = require('./workers');
+const minibot = require('./minibot');
 const { initiateStkPush, mpesaConfigured } = require('./mpesa');
 const adminRouter = require('./admin');
 
@@ -522,25 +523,42 @@ app.post('/api/add-bot', authMiddleware, (req, res) => {
   res.status(201).json({ id: info.lastInsertRowid, status: 'pending', message: 'Submitted. All bots are reviewed before listing.' });
 });
 
-app.post('/api/minibot', authMiddleware, (req, res) => {
-  const { botName } = req.body || {};
-  if (!botName || String(botName).trim().length < 3) {
-    return res.status(400).json({ error: 'Enter a bot name (at least 3 characters).' });
+// MiniBot — a real lightweight WhatsApp bot, paired with a real 8-digit
+// code from WhatsApp (see src/minibot.js). Free: no coins charged.
+app.post('/api/minibot', authMiddleware, async (req, res) => {
+  const { botName, phone } = req.body || {};
+  try {
+    const row = await minibot.requestPairCode(db, req.user.id, botName, phone);
+    res.status(201).json({
+      id: row.id, pairCode: row.pair_code, expiresAt: row.expires_at, status: row.status,
+      steps: [
+        'Enter your WhatsApp number above (full international format, e.g. 254712345678)',
+        "Click 'Get Pair Code' to receive your real 8-digit code",
+        'Open WhatsApp → Linked Devices → Link a Device',
+        'Enter the code to connect your MiniBot',
+      ],
+      note: 'The code is valid for about 4 minutes. Once linked, your MiniBot answers .ping, .menu and .alive.',
+    });
+  } catch (e) {
+    res.status(e.status || 502).json({ error: e.message || 'Could not get a pair code.' });
   }
-  const pairCode = String(Math.floor(10000000 + Math.random() * 90000000));
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  db.prepare('INSERT INTO minibot_codes (user_id, bot_name, pair_code, expires_at) VALUES (?, ?, ?, ?)')
-    .run(req.user.id, String(botName).trim(), pairCode, expiresAt);
-  res.status(201).json({
-    pairCode, expiresAt,
-    steps: [
-      'Enter a bot name above',
-      "Click 'Get Pair Code' to receive your 8-digit code",
-      'Open WhatsApp → Linked Devices → Link a Device',
-      'Enter the code to connect your bot',
-    ],
-    note: 'Pairing may take a few seconds. If the code expires, request a new one. (Real pairing needs the MiniBot runtime on the VPS — this code is generated and stored; the pairing handshake itself is a TODO for the MiniBot worker, see README.)',
-  });
+});
+
+app.get('/api/minibot', authMiddleware, (req, res) => {
+  res.json({ minibots: minibot.listMinibots(db, req.user.id) });
+});
+
+app.get('/api/minibot/:id', authMiddleware, (req, res) => {
+  const row = minibot.getMinibot(db, Number(req.params.id), req.user.id);
+  if (!row) return res.status(404).json({ error: 'MiniBot not found.' });
+  res.json(row);
+});
+
+app.delete('/api/minibot/:id', authMiddleware, (req, res) => {
+  if (!minibot.deleteMinibot(db, Number(req.params.id), req.user.id)) {
+    return res.status(404).json({ error: 'MiniBot not found.' });
+  }
+  res.json({ ok: true });
 });
 
 app.post('/api/contact', (req, res) => {
@@ -581,6 +599,7 @@ app.get('*', (_req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Varnox Host running on http://localhost:${PORT} (engine: ${engine.getEngine()})`);
+  minibot.initMinibots(db);
   if (process.env.JWT_SECRET === undefined) console.log('Set JWT_SECRET in .env before going live.');
 });
 
