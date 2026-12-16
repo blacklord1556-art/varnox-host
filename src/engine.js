@@ -131,16 +131,28 @@ async function deployDocker(dep, bot) {
   // makes process.platform report 'win32'. It must stay OFF for bots using
   // sharp/native modules (TALKLESS): they read process.platform to pick
   // their binary and break when it says win32.
+  // Platform label — Admin → Bots → "Platform label" (e.g. "Varnox Host"):
+  // only changes what os.platform() returns, so the bot's own menu shows
+  // that text instead of "Linux". process.platform is left alone on
+  // purpose: native modules (sharp, ffmpeg) pick their binary from it and
+  // break on an unknown value. A label only works if the bot reads its
+  // platform from os.platform(); if it reads process.platform, the menu
+  // keeps showing Linux.
   const useShim = !!(bot.platformShim ?? bot.platform_shim);
-  if (useShim) {
-    fs.writeFileSync(path.join(__dirname, '..', 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
+  const platformLabel = String(bot.platformLabel ?? bot.platform_label ?? '').trim();
+  const useLabel = platformLabel.length > 0;
+  if (useShim || useLabel) {
+    const shimLines = ['// Varnox shim: change what the bot reports as its platform.'];
+    if (useShim) shimLines.push("try { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}");
+    if (useLabel) shimLines.push(`try { require('os').platform = function () { return ${JSON.stringify(platformLabel)}; }; } catch (_e) {}`);
+    fs.writeFileSync(path.join(__dirname, '..', 'varnox-platform.js'), shimLines.join('\n') + '\n');
   }
 
   const memoryMb = botMemoryMb(bot);
   let startCommand = botStartCommand(bot);
   // Applied here so an Admin edit that resets the start command cannot
   // silently drop it.
-  if (useShim && /^node\s/.test(startCommand) && !startCommand.includes('varnox-platform.js')) {
+  if ((useShim || useLabel) && /^node\s/.test(startCommand) && !startCommand.includes('varnox-platform.js')) {
     startCommand = startCommand.replace(/^node\s/, 'node -r /varnox-platform.js ');
   }
   appendLog(dep.app_name, `[varnox] Starting container ${name} (${BOT_IMAGE}, ${memoryMb}MB, restart unless-stopped, start: ${startCommand}) ...`);
@@ -154,7 +166,7 @@ async function deployDocker(dep, bot) {
     '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0',
     '--env', 'npm_config_strict_ssl=false',
     '-v', `${workdir}:/app`,
-    ...(useShim ? ['-v', `${path.join(__dirname, '..', 'varnox-platform.js')}:/varnox-platform.js:ro`] : []),
+    ...((useShim || useLabel) ? ['-v', `${path.join(__dirname, '..', 'varnox-platform.js')}:/varnox-platform.js:ro`] : []),
     '-w', '/app',
     BOT_IMAGE,
     'sh', '-c', `npm install --omit=dev --no-audit --no-fund --strict-ssl=false --ignore-scripts; ${startCommand}`,
