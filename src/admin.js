@@ -267,6 +267,73 @@ router.delete('/coins/redeem-codes/:code', (req, res) => {
   res.json({ ok: true, deleted: clean });
 });
 
+// --- Coin packs / top-up prices ---
+// The prices users see on Purchase Coins (and the landing page) come from
+// the `coin_packs` table, so the admin can change them here — no code
+// change, no redeploy. Changing a price applies to new purchases only;
+// orders already placed keep the price they were created with.
+function validatePack(input, existing) {
+  const out = {};
+  const coins = input.coins != null ? Number(input.coins) : (existing ? existing.coins : null);
+  if (!Number.isInteger(coins) || coins <= 0) throw new Error('Coins must be a positive whole number.');
+  out.coins = coins;
+  const price = input.priceKsh != null ? input.priceKsh : input.price_ksh;
+  out.priceKsh = price != null && price !== '' ? Number(price) : (existing ? existing.priceKsh : null);
+  if (!Number.isInteger(out.priceKsh) || out.priceKsh <= 0) throw new Error('Price (KSh) must be a positive whole number.');
+  out.label = input.label != null ? String(input.label).trim().slice(0, 100) : (existing ? existing.label : '');
+  out.popular = input.popular != null ? !!input.popular : (existing ? !!existing.popular : false);
+  out.active = input.active != null ? !!input.active : (existing ? !!existing.active : true);
+  const sort = input.sortOrder != null ? input.sortOrder : input.sort_order;
+  out.sortOrder = sort != null && sort !== '' ? Number(sort) : (existing ? existing.sortOrder : 0);
+  if (!Number.isInteger(out.sortOrder) || out.sortOrder < 0) throw new Error('Order must be a whole number, 0 or more.');
+  return out;
+}
+function publicPackRow(row) {
+  return {
+    id: row.id, coins: row.coins, priceKsh: row.price_ksh, price_ksh: row.price_ksh,
+    label: row.label || '', popular: !!row.popular, active: !!row.active,
+    sortOrder: row.sort_order, sort_order: row.sort_order, createdAt: row.created_at,
+  };
+}
+router.get('/coins/packs', (req, res) => {
+  const rows = db.prepare('SELECT * FROM coin_packs ORDER BY sort_order, coins').all();
+  res.json({ packs: rows.map(publicPackRow) });
+});
+router.post('/coins/packs', (req, res) => {
+  let v;
+  try { v = validatePack(req.body || {}, null); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
+  if (db.prepare('SELECT id FROM coin_packs WHERE coins = ?').get(v.coins)) {
+    return res.status(409).json({ error: `A pack with ${v.coins} coins already exists — edit that one instead.` });
+  }
+  const info = db.prepare(
+    'INSERT INTO coin_packs (coins, price_ksh, label, popular, active, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(v.coins, v.priceKsh, v.label, v.popular ? 1 : 0, v.active ? 1 : 0, v.sortOrder);
+  res.status(201).json({ pack: publicPackRow(db.prepare('SELECT * FROM coin_packs WHERE id = ?').get(info.lastInsertRowid)) });
+});
+router.put('/coins/packs/:id', (req, res) => {
+  const existing = db.prepare('SELECT * FROM coin_packs WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Coin pack not found.' });
+  let v;
+  try { v = validatePack(req.body || {}, publicPackRow(existing)); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
+  if (v.coins !== existing.coins && db.prepare('SELECT id FROM coin_packs WHERE coins = ?').get(v.coins)) {
+    return res.status(409).json({ error: `A pack with ${v.coins} coins already exists.` });
+  }
+  db.prepare(
+    'UPDATE coin_packs SET coins = ?, price_ksh = ?, label = ?, popular = ?, active = ?, sort_order = ? WHERE id = ?'
+  ).run(v.coins, v.priceKsh, v.label, v.popular ? 1 : 0, v.active ? 1 : 0, v.sortOrder, req.params.id);
+  res.json({ pack: publicPackRow(db.prepare('SELECT * FROM coin_packs WHERE id = ?').get(req.params.id)) });
+});
+router.delete('/coins/packs/:id', (req, res) => {
+  const existing = db.prepare('SELECT * FROM coin_packs WHERE id = ?').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Coin pack not found.' });
+  const count = db.prepare('SELECT COUNT(*) c FROM coin_packs').get().c;
+  if (count <= 1) return res.status(409).json({ error: 'Cannot delete the last coin pack — users need at least one way to top up.' });
+  db.prepare('DELETE FROM coin_packs WHERE id = ?').run(req.params.id);
+  res.json({ ok: true, deleted: Number(req.params.id) });
+});
+
 // --- Bots CRUD (single source of truth: the `bots` SQLite table) ---
 router.get('/bots', (req, res) => {
   res.json({ bots: getBots() });
