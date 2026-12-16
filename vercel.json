@@ -1,0 +1,1 @@
+{"$schema":"https://openapi.vercel.sh/vercel.json","rewrites":[{"destination":"https://3000-agrhxbjsoerweubom5ul5tk73m.instabox.tech/api/:path*","source":"/api/:path*"}]}
