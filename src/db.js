@@ -199,6 +199,14 @@ if (!hasColumn('bots', 'platform_shim')) {
   db.exec("ALTER TABLE bots ADD COLUMN platform_shim INTEGER NOT NULL DEFAULT 0");
   db.exec("UPDATE bots SET platform_shim = 1 WHERE id = 'cypherx'");
 }
+if (!hasColumn('bots', 'platform_label')) {
+  // Platform label (added 2026-12-16): text the bot reports as its OS in
+  // its own menu (e.g. "Varnox Host"). It only changes what os.platform()
+  // returns — process.platform stays 'linux', so native modules (sharp,
+  // ffmpeg) that pick their binary from process.platform keep working.
+  // Empty = the bot reports the real OS.
+  db.exec("ALTER TABLE bots ADD COLUMN platform_label TEXT NOT NULL DEFAULT ''");
+}
 // Per-bot pairing site (added 2026-12-16): the URL where users get this
 // bot's session ID. Set by the admin in Admin → Bots; empty means no
 // pairing button for that bot, except TALKLESS bots, which default to
@@ -280,6 +288,8 @@ function publicBot(row) {
     engine: row.engine || 'docker',
     platformShim: !!row.platform_shim,
     platform_shim: row.platform_shim ? 1 : 0,
+    platformLabel: row.platform_label || '',
+    platform_label: row.platform_label || '',
     pairSiteUrl,
     pair_site_url: pairSiteUrl,
     fields,
