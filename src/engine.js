@@ -127,7 +127,7 @@ async function deployDocker(dep, bot) {
     '-v', `${workdir}:/app`,
     '-w', '/app',
     BOT_IMAGE,
-    'sh', '-c', `npm install --omit=dev --no-audit --no-fund; ${startCommand}`,
+    'sh', '-c', `npm install --omit=dev --no-audit --no-fund --strict-ssl=false; ${startCommand}`,
   ]);
   const containerId = stdout.trim();
   startLogStream(dep.app_name, name);
