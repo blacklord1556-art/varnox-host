@@ -538,6 +538,7 @@ window.editAdminBot = async function (id) {
     if (f.pairSiteUrl) f.pairSiteUrl.value = b.pairSiteUrl || '';
     f.needsOwnerNumber.checked = !!b.needsOwnerNumber; f.hasToggles.checked = !!b.hasToggles;
     if (f.platformShim) f.platformShim.checked = !!b.platformShim;
+    if (f.platformLabel) f.platformLabel.value = b.platformLabel || '';
     if (f.priceCoins) f.priceCoins.value = b.priceCoins != null ? b.priceCoins : 30;
     if (f.durationDays) f.durationDays.value = b.durationDays != null ? b.durationDays : 30;
     if (f.startCommand) f.startCommand.value = b.startCommand || 'node .';
@@ -570,6 +571,7 @@ $('#admin-bot-form').addEventListener('submit', async (e) => {
     pairSiteUrl: fd.get('pairSiteUrl') || '',
     needsOwnerNumber: !!fd.get('needsOwnerNumber'), hasToggles: !!fd.get('hasToggles'),
     platformShim: !!fd.get('platformShim'),
+    platformLabel: fd.get('platformLabel') || '',
     priceCoins: Number(fd.get('priceCoins')), durationDays: Number(fd.get('durationDays')),
     startCommand: fd.get('startCommand') || 'node .',
     memoryMb: Number(fd.get('memoryMb')), engine: fd.get('engine') || 'docker',
