@@ -157,7 +157,7 @@ async function deployDocker(dep, bot) {
   }
   appendLog(dep.app_name, `[varnox] Starting container ${name} (${BOT_IMAGE}, ${memoryMb}MB, restart unless-stopped, start: ${startCommand}) ...`);
   const { stdout } = await execFileAsync('docker', [
-    'run', '-d',
+    'run', '-d', '-i',
     '--name', name,
     '--memory', `${memoryMb}m`,
     '--memory-swap', `${memoryMb}m`,
@@ -192,6 +192,48 @@ function stopLogStream(appName) {
   if (child) { try { child.kill(); } catch (_e) {} logStreams.delete(appName); }
 }
 
+// --- Console input ---------------------------------------------------------
+// The Pterodactyl-style console: what the user types goes to the bot's
+// stdin. Containers are started with -i so stdin stays open. One `docker
+// attach` process per app is kept and reused; its stdout/stderr are drained
+// so the pipe can never fill and block the bot. If the container restarts,
+// the attach dies and the next command re-attaches. Bots that don't read
+// console commands simply ignore what is sent.
+const attachStreams = new Map();
+async function sendCommand(appName, command) {
+  const line = String(command).replace(/[\r\n]+/g, ' ').trim();
+  if (!line) throw new Error('Type a command first.');
+  if (line.length > 500) throw new Error('Command must be 500 characters or less.');
+  const name = containerName(appName);
+  try {
+    const { stdout } = await execFileAsync('docker', ['inspect', '-f', '{{.State.Running}}', name]);
+    if (stdout.trim() !== 'true') throw new Error('App is not running. Start it first, then type a command.');
+  } catch (e) {
+    if (e.message && e.message.startsWith('App is not running')) throw e;
+    throw new Error('Could not reach the console. Is the app running?');
+  }
+  let child = attachStreams.get(appName);
+  if (!child || child.killed || child.exitCode !== null) {
+    child = spawn('docker', ['attach', name], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdout.on('data', () => {});
+    child.stderr.on('data', () => {});
+    child.on('error', () => attachStreams.delete(appName));
+    child.on('exit', () => attachStreams.delete(appName));
+    attachStreams.set(appName, child);
+  }
+  await new Promise((resolve, reject) => {
+    child.stdin.write(line + '\n', (err) => {
+      if (err) { attachStreams.delete(appName); reject(new Error('Could not send the command. Restart the app and try again.')); }
+      else resolve();
+    });
+  });
+  return { ok: true };
+}
+function stopAttach(appName) {
+  const child = attachStreams.get(appName);
+  if (child) { try { child.kill(); } catch (_e) {} attachStreams.delete(appName); }
+}
+
 async function dockerControl(appName, action) {
   const name = containerName(appName);
   if (action === 'remove') {
@@ -203,6 +245,7 @@ async function dockerControl(appName, action) {
   const cmd = { start: 'start', stop: 'stop', restart: 'restart' }[action];
   if (!cmd) throw new Error(`Unknown docker action: ${action}`);
   if (action === 'stop') stopLogStream(appName);
+  if (action === 'remove') stopAttach(appName);
   await execFileAsync('docker', [cmd, name]);
   if (action === 'start' || action === 'restart') startLogStream(appName, name);
 }
@@ -350,5 +393,5 @@ async function getLogs(dep, lines = 200) {
 module.exports = {
   getEngine, getEngineForBot, botMemoryMb, botStartCommand, botRunEnv,
   deploy, control, getLogs, dockerAvailable, repoConfigured,
-  containerName, logPath, appendLog, tailFile,
+  containerName, logPath, appendLog, tailFile, sendCommand,
 };
