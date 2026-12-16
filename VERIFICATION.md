@@ -413,6 +413,69 @@ used or written anywhere.
   10 ms CPU/request) — documented from Cloudflare's free tier, not
   measured here.
 
+## Real Google + GitHub OAuth — verified 2026-12-16 (throwaway DBs, mocked providers)
+
+Tested on this machine (Node v24.22.1, no Docker). No real Google/GitHub
+accounts, client IDs or secrets were used — the provider calls were stubbed
+with `global.fetch` in a test script in /tmp (deleted afterwards), and the
+live-server checks used fake `GOOGLE_CLIENT_ID`/`GITHUB_CLIENT_ID` values.
+Test DBs were in /tmp and deleted afterwards.
+
+- `node --check` passes on all changed files (`src/oauth.js`,
+  `src/server.js`, `src/db.js`, `public/app.js`, `public/index.html`).
+- **Migration:** a DB built with the old `users` schema (no `oauth_sub`)
+  was started under the new code — the migration added `oauth_sub` and
+  the partial unique index on `(provider, oauth_sub)`; existing users
+  kept their data, health still returns `bots: 1`.
+- **Config endpoint:** with no OAuth env set,
+  `GET /api/auth/oauth/config` → `{"google":false,"github":false}`.
+  With fake IDs/secrets set → `{"google":true,"github":true}`.
+- **Unconfigured start:** `GET /api/auth/google` with no env set →
+  **302** to `/?oauth_error=Google login is not set up yet…`.
+- **Configured start:** `GET /api/auth/google` → **302** to
+  `https://accounts.google.com/o/oauth2/v2/auth?client_id=fake-gid&redirect_uri=http%3A%2F%2Flocalhost%3A3102%2Fapi%2Fauth%2Fgoogle%2Fcallback&response_type=code&scope=openid+email+profile&state=<signed JWT>`.
+  `GET /api/auth/github?username=myname` → **302** to
+  `https://github.com/login/oauth/authorize?...&redirect_uri=...%2Fapi%2Fauth%2Fgithub%2Fcallback&scope=read%3Auser+user%3Aemail&state=<signed JWT carrying username "myname">`.
+- **Bad callback:** `GET /api/auth/google/callback?code=x&state=bad` →
+  **302** to `/?oauth_error=That sign-in link expired or is invalid…`
+  (no raw "jwt malformed" leaked to the user), no user created.
+- **Mocked Google flow:** new user with username in state → created
+  with that username, provider `google`, **3 coins**, JWT returned;
+  same Google user again → logs in as the same user id.
+- **Mocked GitHub flow:** new user with no username → pending token
+  returned (email `ghuser@gmail.com`, from the `/user/emails` list,
+  since `/user` email was null); `POST /api/auth/oauth/complete`
+  with that token + username `ghuser` → **201**, account created,
+  JWT returned. Completing the same pending token again logs in the
+  existing account instead of creating a duplicate.
+- **Username taken:** completing a pending sign-in with a taken
+  username → **400** "That username is already taken."
+- **Email/password still works:** register `plain@gmail.com` →
+  **201** with 3 coins; login with the same password → JWT. The
+  frontend serves with `window.VARNOX_API_BASE = '';` present in
+  `public/index.html` (commented example for a separate backend URL).
+
+## NOT verified for OAuth (needs real Google/GitHub apps + a live backend)
+
+- **A real Google or GitHub sign-in end-to-end** — no real OAuth
+  client ID/secret exists yet. The user must create them (Google
+  Cloud Console, GitHub OAuth Apps) with the redirect URIs
+  `<BACKEND_URL>/api/auth/google/callback` and
+  `<BACKEND_URL>/api/auth/github/callback`, put the four secrets in
+  the backend `.env` on the VPS, and test in a browser: tap Google,
+  sign in, come back logged in; tap GitHub the same way.
+- **OAuth on the Vercel frontend** — Vercel serves only the static
+  page; the buttons call `/api/auth/...` on the same origin, so on
+  Vercel they only work if `window.VARNOX_API_BASE` is set to the
+  backend URL (e.g. `https://api.varnox.blacklord.tech`) AND that
+  backend is actually running. Test it on the live domain after the
+  backend is deployed, not on the Vercel URL alone.
+- **A non-Gmail OAuth email** — the code rejects it with a clear
+  message, but no real non-Gmail Google/GitHub account was tested.
+- **Browser click-through** of the new login / username / pending
+  flows — markup/JS added and `node --check` passes, but not clicked
+  through in a browser; check it on the VPS after deploy.
+
 ## Vertex proxy pack (2026-12-16, proxy-only, no boxd)
 
 - User decision: does NOT want to use the boxd VPS as the proxy host;
