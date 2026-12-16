@@ -8,7 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const bcrypt = require('bcrypt');
 const db = require('./db');
-const { getBots, getBot } = db;
+const { getBots, getBot, getCoinPacks, getCoinPackByCoins } = db;
 const { signToken, authMiddleware, requireAdmin, isGmail, syncAdminRole } = require('./auth');
 const engine = require('./engine');
 const workers = require('./workers');
@@ -30,12 +30,9 @@ const DEPLOY_COST = 30;
 const DEPLOY_DAYS = 30;
 const DAILY_CLAIM = 2;
 const NEW_USER_COINS = 3;
-const PACKS = [
-  { coins: 30, priceKsh: 100, label: 'Deploy 1 bot for 30 days' },
-  { coins: 100, priceKsh: 300, label: 'Deploy 3 bots for 30 days', popular: true, saveKsh: 33 },
-  { coins: 200, priceKsh: 550, label: 'Deploy 6 bots for 30 days', saveKsh: 116 },
-  { coins: 500, priceKsh: 1200, label: 'Deploy 16 bots for 30 days', saveKsh: 466 },
-];
+// Coin packs (top-up prices) live in the `coin_packs` DB table (see
+// src/db.js) so the admin can change them from Admin → Top-Up Prices.
+// Default rate: KSh 50 = 30 coins. No hardcoded prices here anymore.
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -240,12 +237,12 @@ app.post('/api/coins/redeem', authMiddleware, (req, res) => {
 });
 
 app.get('/api/coins/packs', (_req, res) => {
-  res.json({ packs: PACKS, mpesaConfigured: mpesaConfigured() });
+  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured() });
 });
 
 app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
   const { packCoins, phone } = req.body || {};
-  const pack = PACKS.find((p) => p.coins === Number(packCoins));
+  const pack = getCoinPackByCoins(Number(packCoins));
   if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
   if (!phone || !/^(\+?254|0)7\d{8}$/.test(String(phone).trim())) {
     return res.status(400).json({ error: 'Enter a valid M-Pesa number, e.g. 07XXXXXXXX.' });
