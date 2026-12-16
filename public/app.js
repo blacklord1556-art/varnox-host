@@ -212,7 +212,7 @@ async function enterDashboard() {
   } catch (_e) { /* token may be stale; overview will surface it */ }
   if (user) {
     const displayName = user.username || user.email.split('@')[0];
-    $('#greeting').textContent = greeting() + ', ' + displayName;
+    $('#greeting').textContent = '🌙 ' + greeting() + ', ' + displayName;
     $('#avatar').textContent = (displayName[0] || 'b').toLowerCase();
     // Admin link is visible ONLY to admins (role comes from /api/me JWT).
     const isAdmin = user.role === 'admin' || user.is_admin === 1;
