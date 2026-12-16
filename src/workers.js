@@ -201,6 +201,7 @@ async function deployToWorker(worker, dep, bot) {
       autoViewStatus: !!dep.auto_view_status,
       startCommand: bot.startCommand || bot.start_command || 'node .',
       platformShim: !!(bot.platformShim ?? bot.platform_shim),
+      platformLabel: String(bot.platformLabel ?? bot.platform_label ?? '').trim(),
       memoryMb: bot.memoryMb != null ? bot.memoryMb : 512,
       runEnv,
       engine: 'docker',
