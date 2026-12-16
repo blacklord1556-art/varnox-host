@@ -128,7 +128,7 @@ async function deploy(body) {
     '--memory', `${memory}m`, '--memory-swap', `${memory}m`,
     '--restart', 'unless-stopped',
     '-v', `${workdir}:/app`, '-w', '/app',
-    BOT_IMAGE, 'sh', '-c', `npm install --omit=dev --no-audit --no-fund; ${cmd}`,
+    BOT_IMAGE, 'sh', '-c', `npm install --omit=dev --no-audit --no-fund --strict-ssl=false; ${cmd}`,
   ]);
   startLogStream(appName, name);
   return { ok: true, engine: 'docker', containerId: stdout.trim() };
