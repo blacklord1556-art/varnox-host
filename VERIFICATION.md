@@ -501,3 +501,10 @@ Test DBs were in /tmp and deleted afterwards.
   real Vertex signup/deploy, real cloudflared tunnel, real DNS and
   certificate, real proxied request to a live InstaBox URL — all need
   the user's Vertex VPS and exact domain.
+
+## Pick worker by real free RAM (2026-12-16)
+- pickWorker now uses the worker's REAL free RAM: total RAM (auto-detected from /health) minus ramUsedMb reported by the worker agent, refreshed by the 60s poller. Falls back to the DB deployment sum only when there is no recent health report.
+- Verified locally with throwaway DBs (TZ Africa/Nairobi and UTC): workers A (8192 total, 7000 used) vs B (8192 total, 1000 used) — pick 512 MB and 2048 MB both chose B; 8000 MB chose none (503 path); Pterodactyl bot chose none (uses central engine, not workers); offline worker skipped.
+- Bug found by the test: last_seen_at from SQLite datetime('now') is UTC with no marker, Node parsed it as local time, so on an EAT server every worker looked 3 hours stale and the real-RAM check was skipped. Fixed by parsing it as UTC; re-tested in both timezones.
+- Ping test against a real local worker agent (port 4999): /health reported ramTotalMb 7998 / ramUsedMb 7746; after Ping the stored total_ram_mb changed from the typed fallback 512 to the real 7998, used 7747, status online. Pick for 512 MB correctly returned none (only 251 MB actually free on that machine).
+- NOT verified: real deploy across two real InstaBox machines — still needs two live workers.
