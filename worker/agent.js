@@ -120,6 +120,7 @@ async function deploy(body) {
     `AUTO_VIEW_STATUS=${autoViewStatus ? 'true' : 'false'}`,
   );
   fs.writeFileSync(path.join(workdir, '.env'), envLines.join('\n') + '\n');
+  fs.writeFileSync(path.join(workdir, 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
   const memory = Number.isInteger(memoryMb) && memoryMb >= 128 && memoryMb <= 2048 ? memoryMb : 512;
   const cmd = typeof startCommand === 'string' && startCommand.trim() ? startCommand.trim() : 'node .';
   appendLog(appName, `[varnox-worker] Starting container ${name} (${BOT_IMAGE}, ${memory}MB, start: ${cmd}) ...`);
