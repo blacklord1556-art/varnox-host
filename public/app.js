@@ -518,6 +518,7 @@ window.editAdminBot = async function (id) {
     f.name.value = b.name; f.version.value = b.version; f.description.value = b.description;
     f.repoUrl.value = b.repoUrl; f.sessionPrefix.value = b.sessionPrefix || '';
     f.needsOwnerNumber.checked = !!b.needsOwnerNumber; f.hasToggles.checked = !!b.hasToggles;
+    if (f.platformShim) f.platformShim.checked = !!b.platformShim;
     if (f.priceCoins) f.priceCoins.value = b.priceCoins != null ? b.priceCoins : 30;
     if (f.durationDays) f.durationDays.value = b.durationDays != null ? b.durationDays : 30;
     if (f.startCommand) f.startCommand.value = b.startCommand || 'node .';
@@ -548,6 +549,7 @@ $('#admin-bot-form').addEventListener('submit', async (e) => {
     name: fd.get('name'), version: fd.get('version'), description: fd.get('description'),
     repoUrl: fd.get('repoUrl'), sessionPrefix: fd.get('sessionPrefix') || '',
     needsOwnerNumber: !!fd.get('needsOwnerNumber'), hasToggles: !!fd.get('hasToggles'),
+    platformShim: !!fd.get('platformShim'),
     priceCoins: Number(fd.get('priceCoins')), durationDays: Number(fd.get('durationDays')),
     startCommand: fd.get('startCommand') || 'node .',
     memoryMb: Number(fd.get('memoryMb')), engine: fd.get('engine') || 'docker',
