@@ -429,7 +429,7 @@
             <label>InstaBox machine ID (optional)</label><input name="machineId" placeholder="e.g. m_agrez56gefl375ufwi7lrlohui">
             <label>InstaBox API key (optional)</label><input name="instaboxApiKey" type="password" placeholder="ibk_…" autocomplete="off">
             <p class="muted" style="font-size:12px;margin-top:4px">Optional — lets Varnox show the machine's real InstaBox status. Leave blank to keep the current key. This is your InstaBox account key (ibk_…), different from the worker secret above. It is only used to read the machine's status; waking / resuming / starting a machine is keep-it-alive's job.</p>
-            <label>Total RAM (MB)</label><input name="totalRamMb" type="number" min="512" max="65536" step="1" value="8192">
+            <label>Total RAM (MB) — auto-detected from the machine when you add / Ping it; this is only a fallback</label><input name="totalRamMb" type="number" min="512" max="65536" step="1" value="8192">
             <input type="hidden" name="editId" id="admin-worker-edit-id">
             <div style="height:14px"></div>
             <button class="btn btn-green btn-block" type="submit" id="admin-worker-submit">Add Worker</button>
