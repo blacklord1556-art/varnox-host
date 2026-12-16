@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Varnox Host — Deploy your WhatsApp bots instantly</title>
 <link rel="stylesheet" href="/styles.css">
+<!-- API base: leave '' when the backend serves this page itself (normal VPS
+     install). If this page is hosted separately (e.g. Vercel at
+     varnox.blacklord.tech) set it to your backend URL, e.g.
+     window.VARNOX_API_BASE = 'https://api.varnox.blacklord.tech'; -->
+<script>window.VARNOX_API_BASE = '';</script>
 </head>
 <body>
 
@@ -55,10 +60,9 @@
 <!-- Layout from the Blacklord Login page (blacklorddev15/theme):
      Welcome Back, Google/GitHub buttons, "or use email" divider, pill
      email/password fields, Forgot password, Log In, Create account.
-     Google/GitHub is NOT real OAuth here — there is no OAuth backend.
-     Tapping a provider button goes to Choose a Username, then to the
-     create-account form, where the account is still created with a
-     Gmail address and a password (provider is stored on the user). -->
+     Google/GitHub are real OAuth now (src/oauth.js): the buttons go to
+     the backend, which redirects to Google/GitHub and back. Returning
+     users log straight in; new users pick a username after OAuth. -->
 <div id="view-login" class="view hidden">
   <div class="auth-wrap">
     <!-- Sign in -->
@@ -148,7 +152,7 @@
       <p class="auth-eyebrow"><span class="auth-eyebrow-dot"></span>Secure panel access</p>
       <h1 class="auth-title">Choose a <strong>Username</strong></h1>
       <p class="auth-subtitle" id="username-subtitle">Now pick a username for your account.</p>
-      <p class="muted" style="font-size:12px;text-align:center;margin-top:8px">There is no real Google/GitHub sign-in yet — after choosing a username you create your account with your Gmail address and password.</p>
+      <p class="muted" style="font-size:12px;text-align:center;margin-top:8px">If this is your first time signing in with Google/GitHub, pick a username — no password is needed for OAuth accounts.</p>
       <form id="username-form">
         <div class="auth-field">
           <span class="auth-field-icon" aria-hidden="true">&#128100;</span>
