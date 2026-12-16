@@ -9,7 +9,7 @@ const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
 const APPS_DIR = path.resolve(process.env.APPS_DIR || './apps');
 const LOGS_DIR = path.resolve(process.env.LOGS_DIR || './logs');
-const BOT_IMAGE = process.env.BOT_DOCKER_IMAGE || 'node:20';
+const BOT_IMAGE = process.env.BOT_DOCKER_IMAGE || 'node:22';
 const BOT_MEMORY_MB = Number(process.env.BOT_MEMORY_MB || 512);
 fs.mkdirSync(APPS_DIR, { recursive: true });
 fs.mkdirSync(LOGS_DIR, { recursive: true });
@@ -145,6 +145,7 @@ async function deployDocker(dep, bot) {
     '--restart', 'unless-stopped',
     '--user', String(typeof process.getuid === 'function' ? process.getuid() : 1000),
     '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0',
+    '--env', 'npm_config_strict_ssl=false',
     '-v', `${workdir}:/app`,
     '-v', `${path.join(__dirname, '..', 'varnox-platform.js')}:/varnox-platform.js:ro`,
     '-w', '/app',
