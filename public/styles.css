@@ -178,3 +178,17 @@ label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
 .splash-fill{height:100%;width:40%;border-radius:3px;background:linear-gradient(90deg,#10b981,#20a5ad,#3689e9);animation:splash-slide 1.1s ease-in-out infinite}
 @keyframes splash-slide{0%{transform:translateX(-110%)}100%{transform:translateX(520%)}}
 .splash-text{position:relative;color:#94a3b8;font-size:13px;letter-spacing:1px}
+
+/* Console (Logs page) — Pterodactyl-style terminal */
+.console{background:#000;border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-top:10px}
+.console-btns{display:flex;gap:8px;padding:12px;border-bottom:1px solid #1e293b}
+.console-btns .btn{flex:1;padding:13px 10px;font-size:16px;border-radius:8px}
+.console-start{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.console-restart{background:#475569;border-color:#475569;color:#fff}
+.console-stop{background:#dc2626;border-color:#dc2626;color:#fff}
+.console-refresh{background:transparent;border-color:var(--border);color:var(--muted)}
+.console-body{border:0;border-radius:0;margin-top:0;min-height:260px;max-height:60vh;color:#e5e7eb}
+.console-input-row{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid #1e293b;background:#050a0e}
+.console-prompt{color:#2ecc71;font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:700}
+.console-input-row input{flex:1;background:transparent;border:0;outline:none;color:#e5e7eb;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+.console-input-row input::placeholder{color:#64748b}
