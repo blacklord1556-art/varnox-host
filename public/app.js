@@ -363,6 +363,7 @@ function renderApps() {
         <button class="btn" onclick="appAction(${a.id},'start')">Start</button>
         <button class="btn" onclick="appAction(${a.id},'stop')">Stop</button>
         <button class="btn" onclick="appAction(${a.id},'restart')">Restart</button>
+        <button class="btn btn-green" onclick="openRecover(${a.id})">Recover</button>
         <button class="btn" onclick="openLogs(${a.id})">Logs</button>
         <button class="btn" onclick="renewApp(${a.id}, ${a.pricePaidCoins != null ? a.pricePaidCoins : 30}, ${a.durationDays != null ? a.durationDays : 30})">Renew (${a.pricePaidCoins != null ? a.pricePaidCoins : 30})</button>
         <button class="btn btn-red" onclick="deleteApp(${a.id})">Delete</button>
@@ -386,6 +387,43 @@ window.deleteApp = async function (id) {
   if (!confirm('Delete this app? The bot will be stopped and removed.')) return;
   try { await api('/api/apps/' + id, { method: 'DELETE' }); loadApps(); }
   catch (e) { alert(e.message); }
+};
+
+// Recover: the bot logged out on WhatsApp. The owner gets a fresh session ID
+// from the bot's pairing site, pastes it here, and the SAME app is redeployed
+// with it — same name, same expiry, no coins.
+window.openRecover = async function (id) {
+  const a = apps.find((x) => x.id === id); if (!a) return;
+  if (!bots.length || !bots.find((x) => x.id === a.botId)) {
+    try { const d = await api('/api/bots'); bots = d.bots; } catch (_e) { /* keep going without the pairing link */ }
+  }
+  const b = bots.find((x) => x.id === a.botId);
+  const box = $('#app-msg-' + id); if (!box) return;
+  box.innerHTML = `
+    <div class="card" style="margin-top:10px">
+      <h3 style="font-size:15px">Recover ${a.appName}</h3>
+      <p class="muted" style="font-size:12px">Your bot logged out on WhatsApp? Get a fresh session ID from the pairing site, paste it below, and this same app will be redeployed with it — same name, same expiry, no coins.</p>
+      ${b && b.pairSiteUrl ? `<p style="margin:6px 0 8px"><a class="btn" href="${b.pairSiteUrl}" target="_blank" rel="noopener">🔗 Get Session ID — Pairing Site</a></p>` : ''}
+      <form id="recover-form-${id}">
+        <label>New Session ID</label>
+        <input name="sessionId" placeholder="${b ? b.sessionPrefix : ''}..." required>
+        <div style="height:8px"></div>
+        <button class="btn btn-green btn-block" type="submit">Recover Bot</button>
+        <button class="btn btn-ghost btn-block" type="button" onclick="document.getElementById('app-msg-${id}').innerHTML=''">Cancel</button>
+        <div id="recover-msg-${id}"></div>
+      </form>
+    </div>`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  $('#recover-form-' + id).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const msg = $('#recover-msg-' + id); msg.innerHTML = '<p class="muted">Recovering… redeploying the bot with the new session, this can take a minute.</p>';
+    try {
+      const d = await api('/api/apps/' + id + '/recover', { method: 'POST', body: JSON.stringify({ sessionId: fd.get('sessionId') }) });
+      msg.innerHTML = '<div class="success">Recovered! ' + d.app.appName + ' is ' + d.app.status + ' with the new session.</div>';
+      setTimeout(() => loadApps(), 800);
+    } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+  });
 };
 
 async function fetchLogs(id) {
