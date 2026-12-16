@@ -127,6 +127,7 @@ async function deploy(body) {
     'run', '-d', '--name', name,
     '--memory', `${memory}m`, '--memory-swap', `${memory}m`,
     '--restart', 'unless-stopped',
+    '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0',
     '-v', `${workdir}:/app`, '-w', '/app',
     BOT_IMAGE, 'sh', '-c', `npm install --omit=dev --no-audit --no-fund --strict-ssl=false; ${cmd}`,
   ]);
