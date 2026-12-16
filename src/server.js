@@ -452,6 +452,16 @@ app.post('/api/apps/:id/recover', authMiddleware, async (req, res) => {
   }
 });
 
+app.post('/api/apps/:id/command', authMiddleware, async (req, res) => {
+  const row = loadOwnedApp(req, res); if (!row) return;
+  const command = String(((req.body || {}).command) || '').trim();
+  if (!command || command.length > 500) return res.status(400).json({ error: 'Type a command (up to 500 characters).' });
+  try {
+    await workers.sendCommand(row, command);
+    res.json({ ok: true });
+  } catch (e) { res.status(502).json({ error: e.message || 'Could not send the command.' }); }
+});
+
 app.post('/api/apps/:id/renew', authMiddleware, (req, res) => {
   const row = loadOwnedApp(req, res); if (!row) return;
   const user = getUserById(req.user.id);
