@@ -43,6 +43,7 @@ function showPage(page) {
   if (page === 'overview') loadOverview();
   if (page === 'deploy') loadBots();
   if (page === 'apps') loadApps();
+  if (page === 'minibot') loadMinibots();
   if (page === 'purchase') loadPacks();
   if (page === 'admin') loadAdmin();
 }
@@ -597,13 +598,61 @@ $('#addbot-form').addEventListener('submit', async (e) => {
   } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
 });
 
+let minibotPoll = null;
+async function loadMinibots() {
+  try {
+    const d = await api('/api/minibot');
+    const list = $('#minibot-list');
+    if (!d.minibots.length) { list.innerHTML = '<p class="muted" style="font-size:13px">No MiniBots yet. Get your first pair code above.</p>'; return; }
+    const statusLabel = { waiting: '⏳ Waiting to link', connected: '✅ Connected', logged_out: '⚠️ Logged out', expired: '⌛ Code expired', failed: '❌ Failed' };
+    list.innerHTML = d.minibots.map((m) => (
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--border)">' +
+      '<div><b>' + m.bot_name + '</b><br><span class="muted" style="font-size:12px">+' + m.phone + ' · ' + (statusLabel[m.status] || m.status) + '</span></div>' +
+      '<button class="btn btn-ghost" data-minibot-delete="' + m.id + '" style="padding:6px 12px">Delete</button></div>'
+    )).join('');
+    list.querySelectorAll('[data-minibot-delete]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm('Delete this MiniBot? It will be logged out of WhatsApp.')) return;
+        await api('/api/minibot/' + btn.getAttribute('data-minibot-delete'), { method: 'DELETE' });
+        loadMinibots();
+      };
+    });
+  } catch (e) { $('#minibot-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+
 $('#minibot-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
+  const btn = $('#minibot-submit');
+  btn.disabled = true;
+  btn.textContent = 'Getting your code…';
+  $('#minibot-result').innerHTML = '<p class="muted" style="text-align:center;font-size:13px">Asking WhatsApp for your code — this takes a few seconds…</p>';
   try {
-    const d = await api('/api/minibot', { method: 'POST', body: JSON.stringify({ botName: fd.get('botName') }) });
-    $('#minibot-result').innerHTML = '<div class="pair">' + d.pairCode + '</div><p class="muted" style="text-align:center;font-size:12px">Expires ' + new Date(d.expiresAt).toLocaleTimeString() + '. ' + d.note + '</p>';
+    const d = await api('/api/minibot', { method: 'POST', body: JSON.stringify({ botName: fd.get('botName'), phone: fd.get('phone') }) });
+    $('#minibot-result').innerHTML = '<div class="pair">' + d.pairCode + '</div>' +
+      '<p class="muted" style="text-align:center;font-size:12px" id="minibot-status">Enter this code in WhatsApp → Linked Devices → Link a Device. Expires ' + new Date(d.expiresAt).toLocaleTimeString() + '.</p>';
+    // Poll until the MiniBot links (or the code expires).
+    if (minibotPoll) clearInterval(minibotPoll);
+    minibotPoll = setInterval(async () => {
+      try {
+        const s = await api('/api/minibot/' + d.id);
+        if (s.status === 'connected') {
+          clearInterval(minibotPoll);
+          const el = $('#minibot-status');
+          if (el) el.innerHTML = '✅ <b>Connected!</b> Your MiniBot is online — try sending it <b>.menu</b> on WhatsApp.';
+          loadMinibots();
+        } else if (s.status !== 'waiting') {
+          clearInterval(minibotPoll);
+          const el = $('#minibot-status');
+          if (el) el.textContent = 'This code is no longer valid (' + s.status + '). Request a new one.';
+          loadMinibots();
+        }
+      } catch (_) { clearInterval(minibotPoll); }
+    }, 3000);
+    loadMinibots();
   } catch (err) { $('#minibot-result').innerHTML = '<div class="error">' + err.message + '</div>'; }
+  btn.disabled = false;
+  btn.textContent = 'Get Pair Code';
 });
 
 $('#contact-form').addEventListener('submit', async (e) => {
