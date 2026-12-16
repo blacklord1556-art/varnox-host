@@ -451,10 +451,71 @@ window.openRecover = async function (id) {
   });
 };
 
+// Render ANSI colours from bot logs as coloured text, like a real terminal
+// (chalk output). HTML is escaped first; unknown escape sequences are stripped.
+const ANSI_FG = ['#9ca3af', '#ef4444', '#22c55e', '#eab308', '#3b82f6', '#d946ef', '#06b6d4', '#f8fafc'];
+const ANSI_FG_BRIGHT = ['#6b7280', '#f87171', '#4ade80', '#facc15', '#60a5fa', '#e879f9', '#22d3ee', '#ffffff'];
+const ANSI_BG = ['#000000', '#7f1d1d', '#14532d', '#713f12', '#1e3a8a', '#701a75', '#155e75', '#e5e7eb'];
+function xterm256(n) {
+  if (n < 8) return ANSI_FG[n];
+  if (n < 16) return ANSI_FG_BRIGHT[n - 8];
+  if (n >= 232) { const v = 8 + (n - 232) * 10; return `rgb(${v},${v},${v})`; }
+  const c = n - 16, r = Math.floor(c / 36), g = Math.floor((c % 36) / 6), b = c % 6;
+  const f = (x) => (x === 0 ? 0 : 55 + x * 40);
+  return `rgb(${f(r)},${f(g)},${f(b)})`;
+}
+function ansiToHtml(input) {
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let html = '', fg = null, bg = null, bold = false, open = false;
+  const close = () => { if (open) { html += '</span>'; open = false; } };
+  const openSpan = () => {
+    if (fg === null && bg === null && !bold) return;
+    const style = [];
+    if (fg !== null) style.push('color:' + fg);
+    if (bg !== null) style.push('background:' + bg);
+    if (bold) style.push('font-weight:700');
+    html += '<span style="' + style.join(';') + '">';
+    open = true;
+  };
+  const tokens = String(input || '').replace(/\r\n?/g, '\n').split(/(\x1b\[[0-9;]*m|\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))/g);
+  for (const t of tokens) {
+    if (!t) continue;
+    if (t.startsWith('\x1b[') && t.endsWith('m')) {
+      close();
+      const codes = t.slice(2, -1).split(';').filter((s) => s !== '').map(Number);
+      if (!codes.length) codes.push(0);
+      for (let i = 0; i < codes.length; i++) {
+        const c = codes[i];
+        if (c === 0) { fg = null; bg = null; bold = false; }
+        else if (c === 1) bold = true;
+        else if (c === 22) bold = false;
+        else if (c >= 30 && c <= 37) fg = (bold ? ANSI_FG_BRIGHT : ANSI_FG)[c - 30];
+        else if (c === 39) fg = null;
+        else if (c >= 90 && c <= 97) fg = ANSI_FG_BRIGHT[c - 90];
+        else if (c >= 40 && c <= 47) bg = ANSI_BG[c - 40];
+        else if (c === 49) bg = null;
+        else if (c >= 100 && c <= 107) bg = ANSI_BG[c - 100];
+        else if (c === 38 || c === 48) {
+          const isFg = c === 38;
+          if (codes[i + 1] === 5 && codes[i + 2] != null) { const col = xterm256(codes[i + 2]); if (isFg) fg = col; else bg = col; i += 2; }
+          else if (codes[i + 1] === 2 && codes[i + 4] != null) { const col = `rgb(${codes[i + 2]},${codes[i + 3]},${codes[i + 4]})`; if (isFg) fg = col; else bg = col; i += 4; }
+        }
+      }
+      openSpan();
+    } else if (t.startsWith('\x1b')) {
+      // Any other escape sequence: strip it.
+    } else {
+      html += esc(t);
+    }
+  }
+  close();
+  return html;
+}
+
 async function fetchLogs(id) {
   try {
     const d = await api('/api/apps/' + id + '/logs?lines=200');
-    $('#logs-box').textContent = d.logs || '(no logs yet)';
+    $('#logs-box').innerHTML = ansiToHtml(d.logs || '(no logs yet)');
     $('#logs-box').scrollTop = $('#logs-box').scrollHeight;
   } catch (e) { $('#logs-box').textContent = 'Could not load logs: ' + e.message; }
 }
@@ -472,7 +533,18 @@ window.openLogs = function (id) {
   $('#logs-start').onclick = () => currentLogsId && appAction(currentLogsId, 'start');
   $('#logs-stop').onclick = () => currentLogsId && appAction(currentLogsId, 'stop');
   $('#logs-restart').onclick = () => currentLogsId && appAction(currentLogsId, 'restart');
+  $('#console-send').onclick = sendConsoleCommand;
+  $('#console-input').onkeydown = (e) => { if (e.key === 'Enter') sendConsoleCommand(); };
 };
+async function sendConsoleCommand() {
+  const input = $('#console-input');
+  const cmd = input.value.trim();
+  if (!cmd || !currentLogsId) return;
+  input.value = '';
+  try { await api('/api/apps/' + currentLogsId + '/command', { method: 'POST', body: JSON.stringify({ command: cmd }) }); }
+  catch (e) { alert(e.message); }
+  fetchLogs(currentLogsId);
+}
 
 async function loadPacks() {
   try {
