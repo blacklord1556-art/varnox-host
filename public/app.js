@@ -300,8 +300,9 @@ window.openConfigure = function (botId) {
         <input name="appName" placeholder="my-bot" required>
         <p class="muted" style="font-size:12px;margin-top:4px">Name your bot (lowercase, no spaces)</p>
         <label>Session ID</label>
+        <p style="margin:6px 0 8px"><a class="btn" href="https://talkless-pair-site.onrender.com/" target="_blank" rel="noopener">🔗 Get Session ID — Pairing Site</a></p>
         <input name="sessionId" placeholder="${b.sessionPrefix}..." required>
-        <p class="muted" style="font-size:12px;margin-top:4px">Paste your session ID from the pair site</p>
+        <p class="muted" style="font-size:12px;margin-top:4px">No session ID yet? Tap the button, get it from the pairing site first, then come back here and paste it.</p>
         <label>Command Prefix</label>
         <input name="prefix" placeholder="." value=".">
         <p class="muted" style="font-size:12px;margin-top:4px">Default prefix for bot commands</p>
