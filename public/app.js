@@ -300,9 +300,9 @@ window.openConfigure = function (botId) {
         <input name="appName" placeholder="my-bot" required>
         <p class="muted" style="font-size:12px;margin-top:4px">Name your bot (lowercase, no spaces)</p>
         <label>Session ID</label>
-        <p style="margin:6px 0 8px"><a class="btn" href="https://talkless-pair-site.onrender.com/" target="_blank" rel="noopener">🔗 Get Session ID — Pairing Site</a></p>
+        ${b.pairSiteUrl ? `<p style="margin:6px 0 8px"><a class="btn" href="${b.pairSiteUrl}" target="_blank" rel="noopener">🔗 Get Session ID — Pairing Site</a></p>` : ''}
         <input name="sessionId" placeholder="${b.sessionPrefix}..." required>
-        <p class="muted" style="font-size:12px;margin-top:4px">No session ID yet? Tap the button, get it from the pairing site first, then come back here and paste it.</p>
+        <p class="muted" style="font-size:12px;margin-top:4px">${b.pairSiteUrl ? 'No session ID yet? Tap the button, get it from the pairing site first, then come back here and paste it.' : 'Paste your session ID — ask the admin for this bot\'s pairing site link.'}</p>
         <label>Command Prefix</label>
         <input name="prefix" placeholder="." value=".">
         <p class="muted" style="font-size:12px;margin-top:4px">Default prefix for bot commands</p>
@@ -521,7 +521,7 @@ async function loadAdminBots() {
     const d = await adminApi('/bots');
     $('#admin-bot-list').innerHTML = d.bots.map((b) => `
       <div class="bot"><h3>${b.name}</h3><div class="ver">${b.version} · ${b.sessionPrefix || ''}</div>
-      <p>${b.description}</p><p class="muted" style="font-size:12px">${(b.priceCoins != null ? b.priceCoins : 30)} coins / ${(b.durationDays != null ? b.durationDays : 30)} days · ${b.startCommand || 'node .'} · ${b.memoryMb != null ? b.memoryMb : 512} MB · ${b.engine || 'docker'}</p><p class="muted" style="font-size:12px;word-break:break-all">${b.repoUrl}</p>
+      <p>${b.description}</p><p class="muted" style="font-size:12px">${(b.priceCoins != null ? b.priceCoins : 30)} coins / ${(b.durationDays != null ? b.durationDays : 30)} days · ${b.startCommand || 'node .'} · ${b.memoryMb != null ? b.memoryMb : 512} MB · ${b.engine || 'docker'}</p><p class="muted" style="font-size:12px;word-break:break-all">${b.repoUrl}</p>${b.pairSiteUrl ? `<p class="muted" style="font-size:12px;word-break:break-all">🔗 Pairing site: ${b.pairSiteUrl}</p>` : '<p class="muted" style="font-size:12px">No pairing site set — users see no "Get Session ID" button for this bot.</p>'}
       <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
         <button class="btn" onclick="editAdminBot('${b.id}')">Edit</button>
         <button class="btn btn-red" onclick="deleteAdminBot('${b.id}','${b.name}')">Delete</button>
@@ -535,6 +535,7 @@ window.editAdminBot = async function (id) {
     const f = $('#admin-bot-form');
     f.name.value = b.name; f.version.value = b.version; f.description.value = b.description;
     f.repoUrl.value = b.repoUrl; f.sessionPrefix.value = b.sessionPrefix || '';
+    if (f.pairSiteUrl) f.pairSiteUrl.value = b.pairSiteUrl || '';
     f.needsOwnerNumber.checked = !!b.needsOwnerNumber; f.hasToggles.checked = !!b.hasToggles;
     if (f.platformShim) f.platformShim.checked = !!b.platformShim;
     if (f.priceCoins) f.priceCoins.value = b.priceCoins != null ? b.priceCoins : 30;
@@ -566,6 +567,7 @@ $('#admin-bot-form').addEventListener('submit', async (e) => {
   const body = {
     name: fd.get('name'), version: fd.get('version'), description: fd.get('description'),
     repoUrl: fd.get('repoUrl'), sessionPrefix: fd.get('sessionPrefix') || '',
+    pairSiteUrl: fd.get('pairSiteUrl') || '',
     needsOwnerNumber: !!fd.get('needsOwnerNumber'), hasToggles: !!fd.get('hasToggles'),
     platformShim: !!fd.get('platformShim'),
     priceCoins: Number(fd.get('priceCoins')), durationDays: Number(fd.get('durationDays')),
