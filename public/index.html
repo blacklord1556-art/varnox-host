@@ -379,6 +379,8 @@
             <label>GitHub Repo URL</label><input name="repoUrl" placeholder="https://github.com/owner/repo" required>
             <p class="muted" style="font-size:12px;margin-top:4px">Must be a real GitHub URL — bots without one cannot be deployed.</p>
             <label>Session Prefix</label><input name="sessionPrefix" placeholder="e.g. PRINCE~">
+            <label>Pairing Site URL — where users get this bot's session ID</label><input name="pairSiteUrl" placeholder="e.g. https://talkless-pair-site.onrender.com/">
+            <p class="muted" style="font-size:12px;margin-top:4px">This is the link behind the "Get Session ID" button when users deploy this bot. Leave it blank for TALKLESS bots (they use your pair site automatically) — other bots show no button until you put their link here.</p>
             <label><input type="checkbox" name="needsOwnerNumber" style="width:auto"> Needs Owner Number field</label>
             <label><input type="checkbox" name="hasToggles" style="width:auto"> Has Auto Read / Auto View Status toggles</label>
             <label><input type="checkbox" name="platformShim" style="width:auto"> Windows platform shim — only for bots that refuse Linux (e.g. CypherX). Leave OFF for bots using sharp/image tools (e.g. TALKLESS), it breaks them.</label>
