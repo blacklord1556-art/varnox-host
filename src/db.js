@@ -168,6 +168,14 @@ if (!hasColumn('users', 'provider')) {
   db.exec("ALTER TABLE users ADD COLUMN provider TEXT NOT NULL DEFAULT 'email'");
 }
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL");
+// Real OAuth (added 2026-12-16): the provider's user id for the account,
+// so an OAuth sign-in can be matched even if the email ever changes.
+// OAuth accounts have no usable password — password_hash holds a random
+// bcrypt hash that nobody knows, so they can only sign in via OAuth.
+if (!hasColumn('users', 'oauth_sub')) {
+  db.exec("ALTER TABLE users ADD COLUMN oauth_sub TEXT");
+}
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oauth ON users(provider, oauth_sub) WHERE oauth_sub IS NOT NULL");
 if (!hasColumn('redeem_codes', 'note')) {
   // Optional admin note: who the code is for / what it is for.
   db.exec("ALTER TABLE redeem_codes ADD COLUMN note TEXT NOT NULL DEFAULT ''");
