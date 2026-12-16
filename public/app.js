@@ -333,8 +333,8 @@ window.openConfigure = function (botId) {
           autoViewStatus: !!fd.get('autoViewStatus'),
         }),
       });
-      msg.innerHTML = '<div class="success">Deployed! ' + d.app.appName + ' is ' + d.app.status + '. Balance: ' + d.coins + ' coins.</div>';
-      setTimeout(() => showPage('apps'), 800);
+      msg.innerHTML = '<div class="success">Deployed! ' + d.app.appName + ' is ' + d.app.status + '. Balance: ' + d.coins + ' coins. Opening the console…</div>';
+      setTimeout(async () => { await loadApps(); openLogs(d.app.id); }, 800);
     } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
   });
 };
@@ -445,8 +445,8 @@ window.openRecover = async function (id) {
     const msg = $('#recover-msg-' + id); msg.innerHTML = '<p class="muted">Recovering… redeploying the bot with the new session, this can take a minute.</p>';
     try {
       const d = await api('/api/apps/' + id + '/recover', { method: 'POST', body: JSON.stringify({ sessionId: fd.get('sessionId') }) });
-      msg.innerHTML = '<div class="success">Recovered! ' + d.app.appName + ' is ' + d.app.status + ' with the new session.</div>';
-      setTimeout(() => loadApps(), 800);
+      msg.innerHTML = '<div class="success">Recovered! ' + d.app.appName + ' is ' + d.app.status + ' with the new session. Opening the console…</div>';
+      setTimeout(async () => { await loadApps(); openLogs(d.app.id); }, 800);
     } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
   });
 };
@@ -458,8 +458,10 @@ async function fetchLogs(id) {
     $('#logs-box').scrollTop = $('#logs-box').scrollHeight;
   } catch (e) { $('#logs-box').textContent = 'Could not load logs: ' + e.message; }
 }
+let currentLogsId = null;
 window.openLogs = function (id) {
   const a = apps.find((x) => x.id === id);
+  currentLogsId = id;
   showPage('logs');
   $('#logs-title').textContent = 'Logs — ' + (a ? a.appName : id);
   $('#logs-sub').textContent = a ? a.botName + ' · ' + a.status : '';
@@ -467,6 +469,9 @@ window.openLogs = function (id) {
   clearInterval(logsTimer);
   logsTimer = setInterval(() => fetchLogs(id), 5000);
   $('#logs-refresh').onclick = () => fetchLogs(id);
+  $('#logs-start').onclick = () => currentLogsId && appAction(currentLogsId, 'start');
+  $('#logs-stop').onclick = () => currentLogsId && appAction(currentLogsId, 'stop');
+  $('#logs-restart').onclick = () => currentLogsId && appAction(currentLogsId, 'restart');
 };
 
 async function loadPacks() {
