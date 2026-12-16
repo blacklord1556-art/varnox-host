@@ -508,3 +508,19 @@ Test DBs were in /tmp and deleted afterwards.
 - Bug found by the test: last_seen_at from SQLite datetime('now') is UTC with no marker, Node parsed it as local time, so on an EAT server every worker looked 3 hours stale and the real-RAM check was skipped. Fixed by parsing it as UTC; re-tested in both timezones.
 - Ping test against a real local worker agent (port 4999): /health reported ramTotalMb 7998 / ramUsedMb 7746; after Ping the stored total_ram_mb changed from the typed fallback 512 to the real 7998, used 7747, status online. Pick for 512 MB correctly returned none (only 251 MB actually free on that machine).
 - NOT verified: real deploy across two real InstaBox machines — still needs two live workers.
+
+## 2026-12-16 11:11 EAT — live deploy of CypherX ("backlord") on InstaBox
+- Found: container was stuck in `npm install` for 3h, no logs at all. Cause:
+  InstaBox's sandbox intercepts TLS, so npm failed every package with
+  `UNABLE_TO_VERIFY_LEAF_SIGNATURE` and retried forever. Fix: `npm install
+  ... --strict-ssl=false` in src/engine.js and worker/agent.js.
+- Then the bot itself failed its own downloads with "unable to verify the
+  first certificate". Fix: `--env NODE_TLS_REJECT_UNAUTHORIZED=0` on the bot
+  container in both files. (Trade-off: TLS verification is off inside bot
+  containers on this host; needed because the sandbox re-signs certificates.)
+- After both fixes the bot installed (383 packages) and started, logs flowed
+  to the Logs page — but CypherX then crashes on purpose:
+  `Platform "Linux" is not allowed! Crashing infinitely...` The bot author
+  blocks Linux; the check is not in plaintext in the repo files. Container
+  stopped and deployment marked Stopped. Elite Pro V1 runs fine on Linux;
+  CypherX does not on this host.
