@@ -90,6 +90,10 @@ there must be one source of truth.
 |---|---|---|
 | POST | /auth/register | Gmail-only, password ≥ 6, optional username (3–30 chars, unique) + provider `email`/`google`/`github`, new user gets 3 coins |
 | POST | /auth/login | Gmail + password → JWT (7 days) |
+| GET | /auth/oauth/config | Which OAuth providers are configured (google/github booleans) |
+| GET | /auth/google, /auth/github | Start real OAuth (302 to Google/GitHub); optional ?username= |
+| GET | /auth/google/callback, /auth/github/callback | OAuth return — logs in (?oauth_token=) or asks for a username (?oauth_pending=) |
+| POST | /auth/oauth/complete | Finish OAuth sign-in with {pendingToken, username} → JWT |
 | GET | /me, /bots, /overview | Profile, bot catalog (Elite Pro V1 only until the admin adds more), stats |
 | POST | /coins/claim | Daily +2, once per 24 h |
 | POST | /coins/redeem | Redeem code (seeded: `VARNOX30` = 30 coins) |
@@ -147,15 +151,41 @@ account? Create account" link.
   Gmail address, password (min 6). The username is stored on the user
   (`users.username`, unique, nullable) and the dashboard greets the user
   by username when one is set.
-- **Google / GitHub sign-up:** there is **no real OAuth backend**, so the
-  buttons do not sign anyone in with Google or GitHub. Tapping one opens a
-  **Choose a Username** step, then the create-account form with that
-  username prefilled and the provider noted. The account is still created
-  with a Gmail address and password, and the provider (`google` or
-  `github`, default `email`) is stored on the user (`users.provider`).
-  Register rejects a username already taken by another user (409).
+- **Google / GitHub sign-in — real OAuth** (`src/oauth.js`, no extra
+  dependencies): the buttons go to `GET /api/auth/google` or
+  `/api/auth/github`, which redirect to Google/GitHub with a signed
+  state token (10 min). The provider redirects back to
+  `/api/auth/<provider>/callback`, the backend exchanges the code,
+  reads the verified email, and logs the user in with a normal JWT.
+  Returning users log straight in. New users pick a username first —
+  either before OAuth (Create-account view → Choose a Username →
+  provider) or after it (callback → `?oauth_pending=` → Choose a
+  Username → `POST /api/auth/oauth/complete`). OAuth accounts have
+  no usable password (a random bcrypt hash is stored), so they can
+  only sign in via OAuth. The Gmail-only rule still applies: the
+  OAuth email must end `@gmail.com`. If a provider is not configured,
+  its button says so instead of failing silently — see
+  `GET /api/auth/oauth/config`.
 - **Forgot password:** the view says plainly that password reset is not
   available yet — no reset email is sent and no reset endpoint exists.
+
+### Setting up Google / GitHub OAuth
+
+1. **Google:** [Google Cloud Credentials](https://console.cloud.google.com/apis/credentials)
+   — create an OAuth client (Web application). Authorized redirect URI
+   must be exactly `<BACKEND_URL>/api/auth/google/callback`.
+2. **GitHub:** GitHub Settings → Developer settings → OAuth Apps → New.
+   Authorization callback URL must be exactly
+   `<BACKEND_URL>/api/auth/github/callback`.
+3. In `.env` on the backend host only (never in the repo):
+   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`,
+   `GITHUB_CLIENT_SECRET`, plus `BACKEND_URL` (e.g.
+   `https://api.varnox.blacklord.tech`) and, if the frontend is hosted
+   separately (e.g. Vercel), `FRONTEND_URL` (e.g.
+   `https://varnox.blacklord.tech`) and `window.VARNOX_API_BASE` in
+   `public/index.html` set to the backend URL. The redirect URI you
+   register must match `BACKEND_URL` exactly, or Google/GitHub will
+   refuse the sign-in with a redirect_uri_mismatch error.
 
 Gmail-only and min-6-password rules are unchanged.
 
