@@ -1,6 +1,8 @@
 // Varnox Host — real backend.
 // Express + SQLite + JWT. Serves the frontend from public/ and the /api.
 // Deploy engine: Docker (default) or Pterodactyl (optional) — see src/engine.js.
+// Load .env FIRST (before db/auth read their env vars) — see src/loadEnv.js.
+require('./loadEnv');
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
