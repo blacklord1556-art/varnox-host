@@ -1,3 +1,4 @@
+setTimeout(() => { const s = document.getElementById('splash'); if (s) { s.classList.add('hide'); setTimeout(() => s.remove(), 700); } }, 1400);
 // Varnox Host frontend — plain JS, every call goes to the real /api backend.
 // No demo login, no fake data: if the backend is down, the UI shows the error.
 // API_BASE: when the frontend is served by the backend itself (same origin,
