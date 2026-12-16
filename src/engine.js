@@ -114,6 +114,7 @@ async function deployDocker(dep, bot) {
     `BOT_NAME=${bot.name}`,
   );
   fs.writeFileSync(path.join(workdir, '.env'), envLines.join('\n') + '\n');
+  fs.writeFileSync(path.join(workdir, 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
 
   const memoryMb = botMemoryMb(bot);
   const startCommand = botStartCommand(bot);
