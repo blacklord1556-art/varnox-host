@@ -200,6 +200,7 @@ async function deployToWorker(worker, dep, bot) {
       autoReadStatus: !!dep.auto_read_status,
       autoViewStatus: !!dep.auto_view_status,
       startCommand: bot.startCommand || bot.start_command || 'node .',
+      platformShim: !!(bot.platformShim ?? bot.platform_shim),
       memoryMb: bot.memoryMb != null ? bot.memoryMb : 512,
       runEnv,
       engine: 'docker',
