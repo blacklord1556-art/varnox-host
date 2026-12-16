@@ -148,7 +148,7 @@ async function deploy(body) {
   }
   appendLog(appName, `[varnox-worker] Starting container ${name} (${BOT_IMAGE}, ${memory}MB, start: ${cmd}) ...`);
   const { stdout } = await execFileAsync('docker', [
-    'run', '-d', '--name', name,
+    'run', '-d', '-i', '--name', name,
     '--memory', `${memory}m`, '--memory-swap', `${memory}m`,
     '--restart', 'unless-stopped',
     '--user', String(typeof process.getuid === 'function' ? process.getuid() : 1000),
@@ -162,10 +162,49 @@ async function deploy(body) {
   return { ok: true, engine: 'docker', containerId: stdout.trim() };
 }
 
+// --- Console input ---------------------------------------------------------
+// Same as the central engine: one `docker attach` per app, stdout/stderr
+// drained so the pipe never blocks the bot. Containers are started with -i.
+const attachStreams = new Map();
+async function sendCommand(appName, command) {
+  const line = String(command).replace(/[\r\n]+/g, ' ').trim();
+  if (!line) throw Object.assign(new Error('Type a command first.'), { status: 400 });
+  if (line.length > 500) throw Object.assign(new Error('Command must be 500 characters or less.'), { status: 400 });
+  const name = containerName(appName);
+  try {
+    const { stdout } = await execFileAsync('docker', ['inspect', '-f', '{{.State.Running}}', name]);
+    if (stdout.trim() !== 'true') throw Object.assign(new Error('App is not running. Start it first, then type a command.'), { status: 409 });
+  } catch (e) {
+    if (e.status) throw e;
+    throw Object.assign(new Error('Could not reach the console. Is the app running?'), { status: 502 });
+  }
+  let child = attachStreams.get(appName);
+  if (!child || child.killed || child.exitCode !== null) {
+    child = spawn('docker', ['attach', name], { stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdout.on('data', () => {});
+    child.stderr.on('data', () => {});
+    child.on('error', () => attachStreams.delete(appName));
+    child.on('exit', () => attachStreams.delete(appName));
+    attachStreams.set(appName, child);
+  }
+  await new Promise((resolve, reject) => {
+    child.stdin.write(line + '\n', (err) => {
+      if (err) { attachStreams.delete(appName); reject(Object.assign(new Error('Could not send the command. Restart the app and try again.'), { status: 502 })); }
+      else resolve();
+    });
+  });
+  return { ok: true };
+}
+function stopAttach(appName) {
+  const child = attachStreams.get(appName);
+  if (child) { try { child.kill(); } catch (_e) {} attachStreams.delete(appName); }
+}
+
 async function control(appName, action) {
   const name = containerName(appName);
   if (action === 'delete') {
     stopLogStream(appName);
+    stopAttach(appName);
     await execFileAsync('docker', ['rm', '-f', name]);
     await removeWorkdir(path.join(APPS_DIR, appName));
     return { ok: true };
@@ -243,6 +282,11 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.method === 'GET' && parts[2] === 'status') {
         return send(res, 200, await status(appName));
+      }
+      if (req.method === 'POST' && parts[2] === 'command') {
+        const body = await readBody(req);
+        const result = await sendCommand(appName, body && body.command);
+        return send(res, 200, result);
       }
     }
     return send(res, 404, { error: 'Unknown worker endpoint.' });
