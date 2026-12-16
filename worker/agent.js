@@ -120,11 +120,11 @@ async function deploy(body) {
     `AUTO_VIEW_STATUS=${autoViewStatus ? 'true' : 'false'}`,
   );
   fs.writeFileSync(path.join(workdir, '.env'), envLines.join('\n') + '\n');
-  fs.writeFileSync(path.join(workdir, 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
+  fs.writeFileSync(path.join(__dirname, '..', 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
   const memory = Number.isInteger(memoryMb) && memoryMb >= 128 && memoryMb <= 2048 ? memoryMb : 512;
   let cmd = typeof startCommand === 'string' && startCommand.trim() ? startCommand.trim() : 'node .';
   if (/^node\s/.test(cmd) && !cmd.includes('varnox-platform.js')) {
-    cmd = cmd.replace(/^node\s/, 'node -r ./varnox-platform.js ');
+    cmd = cmd.replace(/^node\s/, 'node -r /varnox-platform.js ');
   }
   appendLog(appName, `[varnox-worker] Starting container ${name} (${BOT_IMAGE}, ${memory}MB, start: ${cmd}) ...`);
   const { stdout } = await execFileAsync('docker', [
@@ -132,7 +132,8 @@ async function deploy(body) {
     '--memory', `${memory}m`, '--memory-swap', `${memory}m`,
     '--restart', 'unless-stopped',
     '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0',
-    '-v', `${workdir}:/app`, '-w', '/app',
+    '-v', `${workdir}:/app`,
+    '-v', `${path.join(__dirname, '..', 'varnox-platform.js')}:/varnox-platform.js:ro`, '-w', '/app',
     BOT_IMAGE, 'sh', '-c', `npm install --omit=dev --no-audit --no-fund --strict-ssl=false; ${cmd}`,
   ]);
   startLogStream(appName, name);
