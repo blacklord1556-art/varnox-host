@@ -35,6 +35,16 @@ are refunded** — it never pretends it deployed.
 can run on it directly (the built-in worker named `local`) **or** on worker
 machines the admin adds in **Admin → Workers** — e.g. 10 InstaBox boxes.
 For each deploy the backend picks the enabled worker with the most free RAM
+— the machine's REAL free RAM, not a guess: each worker's agent reports its
+total and used RAM in `GET /health`, the central site's 60-second poller
+stores it, and `pickWorker` (src/workers.js) uses total − reported-used.
+Adding a worker (Admin → Workers) auto-pings it, so the Total RAM you type
+is only a fallback until the first Ping fills in the real number. If no
+worker is online with enough free RAM, the deploy fails with 503 and all
+coins are refunded. (Bug fixed 2026-12-16: `last_seen_at` from SQLite is UTC
+with no timezone marker, and Node parsed it as local time — on a server in
+Africa/Nairobi that made every worker look 3 hours stale, so the real-RAM
+check was skipped. It is now parsed as UTC.)
 (see `src/workers.js`); start/stop/restart/logs are then proxied to that
 worker, and each app shows which worker runs it. If workers are configured
 and none is online with enough free RAM, the deploy is refused with
