@@ -144,6 +144,17 @@ GitHub** (dark button), an "or use email" divider, a show/hide password
 toggle, a Forgot password view, a Log In button, and a "Don't have an
 account? Create account" link.
 
+## Landing page
+
+The landing page (`public/index.html` `#view-landing`) follows the
+EliteProTech-Host layout, rebranded to Varnox: hero ("Host your Premium
+WhatsApp bot Here", Trusted by 10,000+ developers, stats strip),
+"Why choose Varnox Host?" (6 cards), Pricing (Most Popular Starter —
+30 coins / 30 days, Coin Packs, Free Daily Coins), FAQ (5 questions),
+"How to use these bots?" (3 numbered steps), and "Contribute to the
+community". Pricing is in coins, not ₦/month, because the real backend
+charges coins.
+
 - **Log in:** Gmail + password calls `POST /api/auth/login`. If no account
   exists for that Gmail, the same form registers one (`POST
   /api/auth/register`) — the old behaviour, unchanged.
