@@ -182,6 +182,13 @@ if (!hasColumn('redeem_codes', 'note')) {
 }
 // Per-bot price / run config (added 2026-12-15): older DBs get these columns
 // with the old defaults, so existing bots keep charging 30 coins / 30 days.
+if (!hasColumn('bots', 'platform_shim')) {
+  // Windows platform shim (added 2026-12-16): 1 = lie to the bot that the
+  // platform is Windows. Only for bots that refuse Linux (CypherX). OFF by
+  // default: it breaks bots using sharp/native modules (TALKLESS).
+  db.exec("ALTER TABLE bots ADD COLUMN platform_shim INTEGER NOT NULL DEFAULT 0");
+  db.exec("UPDATE bots SET platform_shim = 1 WHERE id = 'cypherx'");
+}
 for (const [col, def] of [
   ['price_coins', "INTEGER NOT NULL DEFAULT 30"],
   ['duration_days', "INTEGER NOT NULL DEFAULT 30"],
@@ -249,6 +256,8 @@ function publicBot(row) {
     runEnv: parseRunEnv(row.run_env),
     run_env: row.run_env || '{}',
     engine: row.engine || 'docker',
+    platformShim: !!row.platform_shim,
+    platform_shim: row.platform_shim ? 1 : 0,
     fields,
     createdAt: row.created_at,
   };
