@@ -384,7 +384,7 @@ router.get('/workers', (req, res) => {
   res.json({ workers: workers.listWorkers() });
 });
 
-router.post('/workers', (req, res) => {
+router.post('/workers', async (req, res) => {
   let v;
   try { v = validateWorker(req.body || {}, null); }
   catch (e) { return res.status(400).json({ error: e.message }); }
@@ -392,6 +392,11 @@ router.post('/workers', (req, res) => {
     `INSERT INTO workers (name, type, base_url, api_key, instabox_api_key, machine_id, total_ram_mb, enabled)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(v.name, v.type, v.baseUrl, v.apiKey, v.instaboxApiKey, v.machineId, v.totalRamMb, v.enabled ? 1 : 0);
+  // Auto-ping the new worker right away, so its REAL total/used RAM (from
+  // its /health) is stored instead of the typed Total RAM fallback — that is
+  // what deploy-time picking uses. A worker that does not answer yet still
+  // gets added; Ping it again later.
+  try { await workers.pingWorker(workers.getWorker(info.lastInsertRowid)); } catch (_e) { /* stays unknown until Ping */ }
   res.status(201).json({ worker: workers.getWorkerPublic(info.lastInsertRowid) });
 });
 
