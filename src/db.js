@@ -207,7 +207,15 @@ if (!hasColumn('bots', 'platform_label')) {
   // Empty = the bot reports the real OS.
   db.exec("ALTER TABLE bots ADD COLUMN platform_label TEXT NOT NULL DEFAULT ''");
 }
-// Per-bot pairing site (added 2026-12-16): the URL where users get this
+// Real MiniBot (added 2026-12-16): phone number the code was made for, and
+// status — waiting (code issued, not linked yet), connected (paired and
+// online), logged_out (WhatsApp logged it out). Old rows get the defaults.
+if (!hasColumn('minibot_codes', 'phone')) {
+  db.exec("ALTER TABLE minibot_codes ADD COLUMN phone TEXT NOT NULL DEFAULT ''");
+}
+if (!hasColumn('minibot_codes', 'status')) {
+  db.exec("ALTER TABLE minibot_codes ADD COLUMN status TEXT NOT NULL DEFAULT 'waiting'");
+}
 // bot's session ID. Set by the admin in Admin → Bots; empty means no
 // pairing button for that bot, except TALKLESS bots, which default to
 // the user's own pair site (see publicBot below).
