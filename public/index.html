@@ -382,6 +382,8 @@
             <label><input type="checkbox" name="needsOwnerNumber" style="width:auto"> Needs Owner Number field</label>
             <label><input type="checkbox" name="hasToggles" style="width:auto"> Has Auto Read / Auto View Status toggles</label>
             <label><input type="checkbox" name="platformShim" style="width:auto"> Windows platform shim — only for bots that refuse Linux (e.g. CypherX). Leave OFF for bots using sharp/image tools (e.g. TALKLESS), it breaks them.</label>
+            <label>Platform label — what the bot shows as its OS in its own menu</label><input name="platformLabel" placeholder="e.g. Varnox Host" maxlength="40">
+            <p class="muted" style="font-size:12px;margin-top:4px">Leave empty to show the real OS (Linux). Only changes what the bot reads from the system — it works when the bot checks the OS the usual way; it is safe for bots using sharp/image tools.</p>
             <h3 style="font-size:15px;margin-top:14px">Price &amp; how it runs</h3>
             <p class="muted" style="font-size:12px">Changing these applies to new deploys only — apps already deployed keep the price and duration they were created with.</p>
             <label>Price (coins) — 0 = free</label><input name="priceCoins" type="number" min="0" step="1" value="30">
