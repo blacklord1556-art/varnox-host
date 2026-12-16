@@ -118,6 +118,67 @@ app.get('/api/me', authMiddleware, (req, res) => {
   res.json({ user: publicUser(user) });
 });
 
+// --- Real Google / GitHub OAuth ----------------------------------------------
+// Which providers are configured (client id + secret in .env). The frontend
+// uses this to show an honest "not set up yet" message instead of a dead button.
+app.get('/api/auth/oauth/config', (_req, res) => {
+  const oauth = require('./oauth');
+  res.json({ google: oauth.isConfigured('google'), github: oauth.isConfigured('github') });
+});
+
+// Start OAuth: 302 to Google/GitHub. Optional ?username= (from the
+// Choose-a-Username step on the create-account view) is carried in the
+// signed state token so a new account can be created at once.
+app.get('/api/auth/:provider', (req, res) => {
+  const oauth = require('./oauth');
+  const provider = req.params.provider;
+  if (!['google', 'github'].includes(provider)) return res.status(404).json({ error: 'Unknown provider.' });
+  if (!oauth.isConfigured(provider)) {
+    const label = provider === 'google' ? 'Google' : 'GitHub';
+    return res.redirect(`${oauth.FRONTEND_URL}/?oauth_error=${encodeURIComponent(`${label} login is not set up yet — the admin needs to add ${provider === 'google' ? 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET' : 'GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET'} to the backend .env.`)}`);
+  }
+  const username = req.query.username ? String(req.query.username).trim() : null;
+  if (username && !USERNAME_RE.test(username)) {
+    return res.redirect(`${oauth.FRONTEND_URL}/?oauth_error=${encodeURIComponent('Username must be 3-30 characters (letters, numbers, _ or -).')}`);
+  }
+  res.redirect(oauth.authUrl(provider, oauth.makeState(provider, username)));
+});
+
+// OAuth callback: provider sends the user back with ?code=&state=.
+app.get('/api/auth/:provider/callback', async (req, res) => {
+  const oauth = require('./oauth');
+  const provider = req.params.provider;
+  if (!['google', 'github'].includes(provider)) return res.status(404).json({ error: 'Unknown provider.' });
+  const { code, state } = req.query || {};
+  try {
+    if (!code || !state) throw new Error('Sign-in was cancelled or did not return a code. Please try again.');
+    const result = await oauth.handleCallback(provider, String(code), String(state));
+    if (result.token) {
+      return res.redirect(`${oauth.FRONTEND_URL}/?oauth_token=${result.token}`);
+    }
+    return res.redirect(
+      `${oauth.FRONTEND_URL}/?oauth_pending=${result.pendingToken}&oauth_email=${encodeURIComponent(result.email)}&oauth_provider=${provider}`
+    );
+  } catch (e) {
+    console.error('[oauth] callback failed:', provider, e.message);
+    return res.redirect(`${oauth.FRONTEND_URL}/?oauth_error=${encodeURIComponent(e.message || 'Sign-in failed. Please try again.')}`);
+  }
+});
+
+// Finish an OAuth sign-in that still needs a username: the frontend shows
+// Choose a Username after the callback redirected with ?oauth_pending=...
+app.post('/api/auth/oauth/complete', async (req, res) => {
+  const oauth = require('./oauth');
+  const { pendingToken, username } = req.body || {};
+  if (!pendingToken || !username) return res.status(400).json({ error: 'Pick a username to finish signing in.' });
+  try {
+    const result = await oauth.completePending(String(pendingToken), String(username));
+    res.status(201).json({ user: publicUser(result.user), token: result.token });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Could not finish signing in.' });
+  }
+});
+
 // --- Bots + overview ---------------------------------------------------------
 app.get('/api/bots', (_req, res) => {
   const bots = getBots();
