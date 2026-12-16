@@ -101,7 +101,28 @@ label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
 .auth-switch{margin-top:18px;text-align:center;color:#94a3b8;font-size:13px}
 .auth-switch button{background:none;border:none;color:#10b981;font-size:13px;font-weight:600;cursor:pointer}
 .auth-switch button:hover{color:#fff}
-/* dashboard — 420px mobile layout, centred on desktop */
+/* Dashboard — exactly the EliteProTech dashboard HTML the user pasted
+   (2026-12-15, re-sent 2026-12-16): its own palette, different from the
+   landing page. Landing stays on the measured landing colours (#0b1120,
+   #1e293b, #10b981); everything inside .dash uses the dashboard colours
+   below, scoped so the landing page is untouched. */
+.dash{--bg:#050a0e;--bg2:#060d13;--card:#0a1118;--input:#17212b;--text:#fff;--muted:#8b9bb4;--green:#2ecc71;--green-dark:#0d2b1a;--green-border:#164e2f;--purple:#6b2cf5;--red:#42120b;--red-border:#5c1910;--orange:#d9822b;--border:#1e293b;background:#050a0e;min-height:100vh}
+.dash header{background:#060d13}
+.dash .btn{background:#0d2b1a;color:#e2e8f0;border:1px solid #164e2f}
+.dash .btn-green{background:#0d2b1a;color:#fff;border:1px solid #164e2f}
+.dash .btn-purple{background:#6b2cf5;border-color:#6b2cf5;color:#fff}
+.dash .btn-ghost{background:transparent;border-color:#1e293b;color:#8b9bb4}
+.dash .claim{background:#42120b;border:1px solid #5c1910;color:#fff}
+.dash .coin-card{border-color:#3d2b1f;background:linear-gradient(180deg,#0a1118,#120e0c)}
+.dash .coin-amount{color:#d9822b}
+.dash .avatar{background:#243447;border:2px solid #3b82f6;color:#cbd5e1}
+.dash .bottom-nav{background:#060d13}
+.dash .bottom-nav button.active{background:#0d2b1a;color:#fff;border-color:#164e2f}
+.dash .bottom-nav button{color:#8b9bb4}
+.dash input,.dash select,.dash textarea{border-color:#2b394a}
+.dash input::placeholder,.dash textarea::placeholder{color:#64748b}
+.dash .drawer{background:#060d13}
+.dash .tabs button.active{background:#0d2b1a;border-color:#164e2f}
 .dash{max-width:420px;margin:0 auto}
 .dash header{display:flex;justify-content:space-between;align-items:center;padding:16px 4px;border-bottom:1px solid var(--border)}
 .dash .hleft{display:flex;align-items:center;gap:12px}
