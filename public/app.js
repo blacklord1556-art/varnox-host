@@ -415,6 +415,22 @@ async function loadPacks() {
       </div>`).join('');
   } catch (e) { $('#packs').innerHTML = '<div class="error">' + e.message + '</div>'; }
 }
+// Landing page Coin Packs card — same prices as Purchase Coins, so an admin
+// price change shows up here too (the static text in index.html is only a
+// fallback for when the backend is down).
+async function loadLandingPacks() {
+  try {
+    const d = await api('/api/coins/packs');
+    if (!d.packs || !d.packs.length) return;
+    const first = d.packs[0];
+    const priceEl = $('#landing-pack-price');
+    if (priceEl) priceEl.innerHTML = 'KSh ' + first.priceKsh + ' <small>for ' + first.coins + ' coins</small>';
+    const listEl = $('#landing-pack-list');
+    if (listEl) listEl.innerHTML = d.packs.slice(1).map((p) =>
+      p.coins + ' coins — KSh ' + p.priceKsh + (p.popular ? ' (Popular)' : '')
+    ).join('<br>') + '<br>Pay with M-Pesa.';
+  } catch (_e) { /* keep the static fallback text */ }
+}
 window.selectPack = function (coins, el) {
   selectedPack = coins;
   $$('#packs .bot').forEach((x) => x.style.borderColor = '#1e293b');
@@ -468,12 +484,13 @@ let adminTab = 'bots';
 function adminApi(path, opts = {}) { return api('/api/admin' + path, opts); }
 function showAdminTab(tab) {
   adminTab = tab;
-  ['bots', 'users', 'codes', 'deployments', 'workers'].forEach((t) => {
+  ['bots', 'users', 'packs', 'codes', 'deployments', 'workers'].forEach((t) => {
     $('#atab-' + t).classList.toggle('hidden', t !== tab);
   });
   $$('#admin-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.atab === tab));
   if (tab === 'bots') loadAdminBots();
   if (tab === 'users') { loadAdminUsers(); loadAdminTxns(); }
+  if (tab === 'packs') loadAdminPacks();
   if (tab === 'codes') loadAdminCodes();
   if (tab === 'deployments') loadAdminDeployments();
   if (tab === 'workers') loadAdminWorkers();
@@ -672,6 +689,68 @@ $('#admin-code-form').addEventListener('submit', async (e) => {
   } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
 });
 
+// --- Admin Top-Up Prices (coin packs) ---
+let adminPacks = [];
+async function loadAdminPacks() {
+  try {
+    const d = await adminApi('/coins/packs');
+    adminPacks = d.packs;
+    $('#admin-pack-list').innerHTML = adminPacks.map((p) => `
+      <div class="bot"><h3>${p.coins} Coins ${p.popular ? '· POPULAR' : ''} ${p.active ? '' : '· HIDDEN'}</h3>
+      <div class="ver">KSh ${p.priceKsh} · KSh ${(p.priceKsh / p.coins).toFixed(2)} per coin${p.label ? ' · ' + p.label : ''}</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button class="btn" onclick="editAdminPack(${p.id})">Edit</button>
+        <button class="btn" onclick="togglePack(${p.id}, ${p.active ? 0 : 1})">${p.active ? 'Hide' : 'Show'}</button>
+        <button class="btn btn-red" onclick="deletePack(${p.id}, ${p.coins})">Delete</button>
+      </div></div>`).join('') || '<p class="muted">No top-up packs yet.</p>';
+  } catch (e) { $('#admin-pack-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+window.editAdminPack = function (id) {
+  const p = adminPacks.find((x) => x.id === id); if (!p) return;
+  const f = $('#admin-pack-form');
+  f.coins.value = p.coins; f.priceKsh.value = p.priceKsh; f.label.value = p.label || '';
+  f.popular.checked = !!p.popular; f.active.checked = !!p.active; f.sortOrder.value = p.sortOrder != null ? p.sortOrder : 0;
+  $('#admin-pack-edit-id').value = p.id;
+  $('#admin-pack-submit').textContent = 'Save Changes';
+  $('#admin-pack-cancel').classList.remove('hidden');
+};
+window.togglePack = async function (id, active) {
+  const p = adminPacks.find((x) => x.id === id); if (!p) return;
+  try { await adminApi('/coins/packs/' + id, { method: 'PUT', body: JSON.stringify({ ...p, active: !!active }) }); loadAdminPacks(); }
+  catch (e) { $('#admin-pack-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+window.deletePack = async function (id, coins) {
+  if (!confirm('Delete the ' + coins + ' coins pack?')) return;
+  try { await adminApi('/coins/packs/' + id, { method: 'DELETE' }); loadAdminPacks(); }
+  catch (e) { $('#admin-pack-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+$('#admin-pack-cancel').addEventListener('click', () => {
+  $('#admin-pack-form').reset(); $('#admin-pack-edit-id').value = '';
+  $('#admin-pack-submit').textContent = 'Add Pack'; $('#admin-pack-cancel').classList.add('hidden');
+});
+$('#admin-pack-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const msg = $('#admin-pack-msg'); msg.innerHTML = '';
+  const body = {
+    coins: Number(fd.get('coins')),
+    priceKsh: Number(fd.get('priceKsh')),
+    label: fd.get('label') || '',
+    popular: !!fd.get('popular'),
+    active: !!fd.get('active'),
+    sortOrder: Number(fd.get('sortOrder')) || 0,
+  };
+  try {
+    const editId = $('#admin-pack-edit-id').value;
+    if (editId) await adminApi('/coins/packs/' + editId, { method: 'PUT', body: JSON.stringify(body) });
+    else await adminApi('/coins/packs', { method: 'POST', body: JSON.stringify(body) });
+    msg.innerHTML = '<div class="success">Saved — ' + body.coins + ' coins now costs KSh ' + body.priceKsh + '. Users see it on Purchase Coins straight away.</div>';
+    e.target.reset(); $('#admin-pack-edit-id').value = '';
+    $('#admin-pack-submit').textContent = 'Add Pack'; $('#admin-pack-cancel').classList.add('hidden');
+    loadAdminPacks();
+  } catch (err) { msg.innerHTML = '<div class="error">' + err.message + '</div>'; }
+});
+
 // --- Admin Workers (one website, many machines) ---
 async function loadAdminWorkers() {
   try {
@@ -835,6 +914,7 @@ window.adminDeleteDeployment = async function (id) {
     return;
   }
   if (oauthErrorMsg) { oauthError(oauthErrorMsg); return; }
+  loadLandingPacks();
   if (token) {
     try { await api('/api/me'); enterDashboard(); return; }
     catch (_e) { token = null; localStorage.removeItem('varnox_token'); }
