@@ -59,6 +59,8 @@ function validateBotRun(input, existing) {
   if (!Number.isInteger(out.memoryMb) || out.memoryMb < 128 || out.memoryMb > 2048) throw new Error('Memory must be a whole number of MB between 128 and 2048.');
   const envRaw = input.runEnv != null ? input.runEnv : input.run_env;
   out.runEnv = parseRunEnv(envRaw == null ? (existing ? existing.runEnv : {}) : envRaw);
+  const shimRaw = input.platformShim != null ? input.platformShim : input.platform_shim;
+  out.platformShim = shimRaw != null && shimRaw !== '' ? !!shimRaw : (existing ? !!existing.platformShim : false);
   const eng = input.engine != null ? String(input.engine).trim().toLowerCase() : (existing ? existing.engine : 'docker');
   if (eng !== 'docker' && eng !== 'pterodactyl') throw new Error('Engine must be "docker" or "pterodactyl".');
   out.engine = eng;
@@ -285,11 +287,11 @@ router.post('/bots', (req, res) => {
   if (getBot(id)) return res.status(409).json({ error: `A bot with the id "${id}" already exists.` });
   db.prepare(
     `INSERT INTO bots (id, name, version, description, repo_url, session_prefix, needs_owner_number, has_toggles,
-       price_coins, duration_days, start_command, memory_mb, run_env, engine)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       price_coins, duration_days, start_command, memory_mb, run_env, engine, platform_shim)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(id, String(name).trim(), String(version).trim(), String(description).trim(), repoUrl.trim(),
     String(sessionPrefix || '').trim(), needsOwnerNumber ? 1 : 0, hasToggles ? 1 : 0,
-    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine);
+    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine, run.platformShim ? 1 : 0);
   res.status(201).json({ bot: getBot(id) });
 });
 
@@ -308,7 +310,7 @@ router.put('/bots/:id', (req, res) => {
   db.prepare(
     `UPDATE bots SET name = ?, version = ?, description = ?, repo_url = ?, session_prefix = ?,
        needs_owner_number = ?, has_toggles = ?,
-       price_coins = ?, duration_days = ?, start_command = ?, memory_mb = ?, run_env = ?, engine = ?
+       price_coins = ?, duration_days = ?, start_command = ?, memory_mb = ?, run_env = ?, engine = ?, platform_shim = ?
      WHERE id = ?`
   ).run(
     name ? String(name).trim() : existing.name,
@@ -318,7 +320,7 @@ router.put('/bots/:id', (req, res) => {
     sessionPrefix !== undefined ? String(sessionPrefix).trim() : existing.sessionPrefix,
     needsOwnerNumber !== undefined ? (needsOwnerNumber ? 1 : 0) : (existing.needsOwnerNumber ? 1 : 0),
     hasToggles !== undefined ? (hasToggles ? 1 : 0) : (existing.hasToggles ? 1 : 0),
-    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine,
+    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine, run.platformShim ? 1 : 0,
     req.params.id
   );
   res.json({ bot: getBot(req.params.id) });
