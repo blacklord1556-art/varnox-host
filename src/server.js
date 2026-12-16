@@ -188,6 +188,7 @@ app.get('/api/bots', (_req, res) => {
       priceCoins: b.priceCoins, durationDays: b.durationDays,
       startCommand: b.startCommand, memoryMb: b.memoryMb,
       runEnv: b.runEnv, engine: b.engine,
+      pairSiteUrl: b.pairSiteUrl || '', pair_site_url: b.pairSiteUrl || '',
     })),
     deployCostCoins: DEPLOY_COST, deployDays: DEPLOY_DAYS,
   });
