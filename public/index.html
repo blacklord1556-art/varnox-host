@@ -65,7 +65,7 @@
     <p class="muted">One deploy costs 30 coins and lasts 30 days — claim +2 free every day</p>
     <div class="grid3">
       <div class="card popular-card"><span class="popular-badge">Most Popular</span><h3>Starter</h3><p class="muted">Perfect to get started</p><div class="price">30 coins <small>/ 30 days</small></div><p class="muted">1 WhatsApp bot deployment<br>30-day hosting per deploy<br>Real-time build logs<br>Auto-renew protection<br>Priority support</p><div style="height:12px"></div><button class="btn btn-green btn-block" data-nav="login">Get started</button></div>
-      <div class="card"><h3>Coin Packs</h3><div class="price">KSh 100 <small>for 30 coins</small></div><p class="muted">100 coins — KSh 300 (Popular)<br>200 coins — KSh 550<br>500 coins — KSh 1200<br>Pay with M-Pesa.</p></div>
+      <div class="card"><h3>Coin Packs</h3><div class="price" id="landing-pack-price">KSh 50 <small>for 30 coins</small></div><p class="muted" id="landing-pack-list">100 coins — KSh 150 (Popular)<br>200 coins — KSh 300<br>500 coins — KSh 700<br>Pay with M-Pesa.</p></div>
       <div class="card"><h3>Free Daily Coins</h3><div class="price">+2 <small>every day</small></div><p class="muted">New users start with 3 coins.<br>Claim +2 free every 24 hours.<br>Redeem codes for bonus coins.</p></div>
     </div>
   </div>
@@ -356,11 +356,12 @@
 
     <div id="page-admin" class="hidden">
       <h2 style="margin-top:16px">Admin</h2>
-      <p class="muted">Manage bots, users &amp; coins, and redeem codes. Admin only.</p>
+      <p class="muted">Manage bots, users &amp; coins, redeem codes, and top-up prices. Admin only.</p>
       <div class="card" id="admin-overview"><p class="muted">Loading admin overview…</p></div>
       <div class="tabs" id="admin-tabs">
         <button data-atab="bots" class="active">Bots</button>
         <button data-atab="users">Users &amp; Coins</button>
+        <button data-atab="packs">Top-Up Prices</button>
         <button data-atab="codes">Redeem Codes</button>
         <button data-atab="deployments">Deployments</button>
         <button data-atab="workers">Workers</button>
@@ -404,6 +405,25 @@
         <div id="admin-user-list"></div>
         <h3 style="font-size:15px;margin-top:16px">Recent coin transactions</h3>
         <div id="admin-txns"></div>
+      </div>
+
+      <div id="atab-packs" class="hidden">
+        <p class="muted" style="font-size:12px;margin-bottom:10px">These are the M-Pesa top-up prices users see on Purchase Coins — and on the landing page. Change a price here and it applies to new purchases straight away, no code change or redeploy. 1 coin is about KSh 1.67 at the KSh 50 = 30 coins rate.</p>
+        <div class="card"><h3 style="font-size:15px">Add a top-up pack</h3>
+          <form id="admin-pack-form">
+            <label>Coins</label><input name="coins" type="number" min="1" step="1" placeholder="e.g. 30" required>
+            <label>Price (KSh)</label><input name="priceKsh" type="number" min="1" step="1" placeholder="e.g. 50" required>
+            <label>Label</label><input name="label" placeholder="e.g. Deploy 1 bot for 30 days">
+            <label><input type="checkbox" name="popular" style="width:auto"> Mark as Popular</label>
+            <label><input type="checkbox" name="active" style="width:auto" checked> Active (shown to users)</label>
+            <label>Order (0 = first)</label><input name="sortOrder" type="number" min="0" step="1" value="0">
+            <input type="hidden" name="editId" id="admin-pack-edit-id">
+            <div style="height:14px"></div>
+            <button class="btn btn-green btn-block" type="submit" id="admin-pack-submit">Add Pack</button>
+            <button class="btn btn-ghost btn-block hidden" type="button" id="admin-pack-cancel">Cancel edit</button>
+            <div id="admin-pack-msg"></div>
+          </form></div>
+        <div id="admin-pack-list"></div>
       </div>
 
       <div id="atab-codes" class="hidden">
