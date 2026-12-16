@@ -138,7 +138,7 @@ async function deploy(body) {
   if (useShim || useLabel) {
     const shimLines = ['// Varnox shim: change what the bot reports as its platform.'];
     if (useShim) shimLines.push("try { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}");
-    if (useLabel) shimLines.push(`try { require('os').platform = function () { return ${JSON.stringify(platformLabel)}; }; } catch (_e) {}`);
+    if (useLabel) shimLines.push(`try { const _os = require('os'); const _label = ${JSON.stringify(platformLabel)}; _os.platform = function () { return _label; }; _os.type = function () { return _label; }; } catch (_e) {}`);
     fs.writeFileSync(path.join(__dirname, '..', 'varnox-platform.js'), shimLines.join('\n') + '\n');
   }
   const memory = Number.isInteger(memoryMb) && memoryMb >= 128 && memoryMb <= 2048 ? memoryMb : 512;
