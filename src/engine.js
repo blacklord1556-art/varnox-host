@@ -124,6 +124,7 @@ async function deployDocker(dep, bot) {
     '--memory', `${memoryMb}m`,
     '--memory-swap', `${memoryMb}m`,
     '--restart', 'unless-stopped',
+    '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0',
     '-v', `${workdir}:/app`,
     '-w', '/app',
     BOT_IMAGE,
