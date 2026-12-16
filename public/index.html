@@ -323,13 +323,17 @@
       <p class="muted">Deploy a lightweight WhatsApp bot using a pair code.</p>
       <div class="card"><form id="minibot-form">
         <label>Bot Name</label><input name="botName" placeholder="my-minibot" required>
+        <div style="height:10px"></div>
+        <label>WhatsApp Number</label><input name="phone" placeholder="254712345678" inputmode="tel" required>
+        <p class="muted" style="font-size:12px;margin-top:4px">Your WhatsApp number in full international format, no + sign.</p>
         <div style="height:14px"></div>
-        <button class="btn btn-green btn-block" type="submit">Get Pair Code</button>
+        <button class="btn btn-green btn-block" type="submit" id="minibot-submit">Get Pair Code</button>
       </form>
       <div id="minibot-result"></div></div>
+      <div class="card"><h3 style="font-size:15px">My MiniBots</h3><div id="minibot-list" style="margin-top:8px"><p class="muted" style="font-size:13px">Loading…</p></div></div>
       <div class="card"><h3 style="font-size:15px">How it works</h3>
-      <p class="muted" style="margin-top:8px;font-size:13px">1. Enter a bot name above<br>2. Click 'Get Pair Code' to receive your 8-digit code<br>3. Open WhatsApp → Linked Devices → Link a Device<br>4. Enter the code to connect your bot</p>
-      <p class="muted" style="font-size:12px;margin-top:8px">Pairing may take a few seconds. If the code expires, request a new one.</p></div>
+      <p class="muted" style="margin-top:8px;font-size:13px">1. Enter a bot name and your WhatsApp number above<br>2. Click 'Get Pair Code' to receive your real 8-digit code<br>3. Open WhatsApp → Linked Devices → Link a Device<br>4. Enter the code to connect your MiniBot</p>
+      <p class="muted" style="font-size:12px;margin-top:8px">The code is valid for about 4 minutes. Once linked, your MiniBot answers .ping, .menu and .alive. Free — no coins charged.</p></div>
     </div>
 
     <div id="page-purchase" class="hidden">
