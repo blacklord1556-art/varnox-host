@@ -392,6 +392,31 @@ window.deleteApp = async function (id) {
 // Recover: the bot logged out on WhatsApp. The owner gets a fresh session ID
 // from the bot's pairing site, pastes it here, and the SAME app is redeployed
 // with it — same name, same expiry, no coins.
+// Dashboard "Recover Bot" button (beside Deploy Bot): pick the app that
+// logged out, then jump to My Apps with its recover form open.
+$('#dashboard-recover-btn').addEventListener('click', async () => {
+  const picker = $('#recover-picker');
+  if (!picker.classList.contains('hidden')) { picker.classList.add('hidden'); picker.innerHTML = ''; return; }
+  picker.innerHTML = '<p class="muted">Loading your apps…</p>';
+  picker.classList.remove('hidden');
+  try {
+    await loadApps();
+    picker.innerHTML = apps.length === 0
+      ? '<p class="muted">No apps yet — deploy a bot first, then you can recover it here if it logs out.</p>'
+      : '<p class="muted" style="font-size:12px">Pick the app that logged out:</p>' + apps.map((a) => `
+        <div class="row" style="justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #1e293b">
+          <span><b>${a.appName}</b> <span class="muted" style="font-size:12px">· ${a.botName} · ${a.status}</span></span>
+          <button class="btn btn-green" onclick="recoverFromDashboard(${a.id})">Recover</button>
+        </div>`).join('');
+  } catch (e) { picker.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+window.recoverFromDashboard = async function (id) {
+  $('#recover-picker').classList.add('hidden');
+  showPage('apps');
+  await loadApps();
+  openRecover(id);
+};
+
 window.openRecover = async function (id) {
   const a = apps.find((x) => x.id === id); if (!a) return;
   if (!bots.length || !bots.find((x) => x.id === a.botId)) {
