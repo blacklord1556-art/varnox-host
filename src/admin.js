@@ -15,6 +15,22 @@ function validRepoUrl(url) {
 function slugify(name) {
   return String(name || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'bot';
 }
+// Pairing site URL (per bot): optional, must be a full https:// URL when
+// given. Empty means no pairing button for that bot (except TALKLESS bots,
+// which fall back to the user's own pair site — see src/db.js publicBot).
+function validatePairSiteUrl(input, existing) {
+  const hasKey = input.pairSiteUrl != null || input.pair_site_url != null;
+  const raw = input.pairSiteUrl != null ? input.pairSiteUrl : input.pair_site_url;
+  // Present (even empty) = the admin set it — empty clears the URL.
+  // Absent = keep what the bot already has (e.g. an old client / edit form
+  // that does not send the field).
+  const url = hasKey ? String(raw || '').trim() : (existing ? (existing.pairSiteUrl || '') : '');
+  if (url && !/^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/.*)?$/.test(url)) {
+    throw new Error('Pairing site URL must be a full https:// link, e.g. https://talkless-pair-site.onrender.com/');
+  }
+  if (url.length > 200) throw new Error('Pairing site URL must be 200 characters or less.');
+  return url;
+}
 // --- Per-bot price / run config validation ---
 function parseRunEnv(input) {
   if (input == null || input === '') return {};
@@ -350,15 +366,18 @@ router.post('/bots', (req, res) => {
   let run;
   try { run = validateBotRun(req.body || {}, null); }
   catch (e) { return res.status(400).json({ error: e.message }); }
+  let pairSiteUrl;
+  try { pairSiteUrl = validatePairSiteUrl(req.body || {}, null); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
   const id = slugify(name);
   if (getBot(id)) return res.status(409).json({ error: `A bot with the id "${id}" already exists.` });
   db.prepare(
     `INSERT INTO bots (id, name, version, description, repo_url, session_prefix, needs_owner_number, has_toggles,
-       price_coins, duration_days, start_command, memory_mb, run_env, engine, platform_shim)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       price_coins, duration_days, start_command, memory_mb, run_env, engine, platform_shim, pair_site_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(id, String(name).trim(), String(version).trim(), String(description).trim(), repoUrl.trim(),
     String(sessionPrefix || '').trim(), needsOwnerNumber ? 1 : 0, hasToggles ? 1 : 0,
-    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine, run.platformShim ? 1 : 0);
+    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine, run.platformShim ? 1 : 0, pairSiteUrl);
   res.status(201).json({ bot: getBot(id) });
 });
 
@@ -374,10 +393,13 @@ router.put('/bots/:id', (req, res) => {
   let run;
   try { run = validateBotRun(req.body || {}, existing); }
   catch (e) { return res.status(400).json({ error: e.message }); }
+  let pairSiteUrl;
+  try { pairSiteUrl = validatePairSiteUrl(req.body || {}, existing); }
+  catch (e) { return res.status(400).json({ error: e.message }); }
   db.prepare(
     `UPDATE bots SET name = ?, version = ?, description = ?, repo_url = ?, session_prefix = ?,
        needs_owner_number = ?, has_toggles = ?,
-       price_coins = ?, duration_days = ?, start_command = ?, memory_mb = ?, run_env = ?, engine = ?, platform_shim = ?
+       price_coins = ?, duration_days = ?, start_command = ?, memory_mb = ?, run_env = ?, engine = ?, platform_shim = ?, pair_site_url = ?
      WHERE id = ?`
   ).run(
     name ? String(name).trim() : existing.name,
@@ -387,7 +409,7 @@ router.put('/bots/:id', (req, res) => {
     sessionPrefix !== undefined ? String(sessionPrefix).trim() : existing.sessionPrefix,
     needsOwnerNumber !== undefined ? (needsOwnerNumber ? 1 : 0) : (existing.needsOwnerNumber ? 1 : 0),
     hasToggles !== undefined ? (hasToggles ? 1 : 0) : (existing.hasToggles ? 1 : 0),
-    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine, run.platformShim ? 1 : 0,
+    run.priceCoins, run.durationDays, run.startCommand, run.memoryMb, JSON.stringify(run.runEnv), run.engine, run.platformShim ? 1 : 0, pairSiteUrl,
     req.params.id
   );
   res.json({ bot: getBot(req.params.id) });
