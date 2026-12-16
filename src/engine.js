@@ -117,7 +117,13 @@ async function deployDocker(dep, bot) {
   fs.writeFileSync(path.join(workdir, 'varnox-platform.js'), "// Varnox shim: make the bot see Windows instead of Linux.\n// Some bots refuse to run on Linux; this only changes what\n// process.platform / os.platform() report inside the container.\ntry { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}\n");
 
   const memoryMb = botMemoryMb(bot);
-  const startCommand = botStartCommand(bot);
+  let startCommand = botStartCommand(bot);
+  // Load the platform shim first: some bots (CypherX) refuse Linux. The shim
+  // makes process.platform report 'win32'. Applied here so an Admin edit
+  // that resets the start command cannot silently drop it.
+  if (/^node\s/.test(startCommand) && !startCommand.includes('varnox-platform.js')) {
+    startCommand = startCommand.replace(/^node\s/, 'node -r ./varnox-platform.js ');
+  }
   appendLog(dep.app_name, `[varnox] Starting container ${name} (${BOT_IMAGE}, ${memoryMb}MB, restart unless-stopped, start: ${startCommand}) ...`);
   const { stdout } = await execFileAsync('docker', [
     'run', '-d',
