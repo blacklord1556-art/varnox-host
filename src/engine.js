@@ -132,8 +132,8 @@ async function deployDocker(dep, bot) {
   // sharp/native modules (TALKLESS): they read process.platform to pick
   // their binary and break when it says win32.
   // Platform label — Admin → Bots → "Platform label" (e.g. "Varnox Host"):
-  // only changes what os.platform() returns, so the bot's own menu shows
-  // that text instead of "Linux". process.platform is left alone on
+  // only changes what os.platform() / os.type() return, so the bot's own
+  // menu shows that text instead of "Linux". process.platform is left alone on
   // purpose: native modules (sharp, ffmpeg) pick their binary from it and
   // break on an unknown value. A label only works if the bot reads its
   // platform from os.platform(); if it reads process.platform, the menu
@@ -144,7 +144,7 @@ async function deployDocker(dep, bot) {
   if (useShim || useLabel) {
     const shimLines = ['// Varnox shim: change what the bot reports as its platform.'];
     if (useShim) shimLines.push("try { Object.defineProperty(process, 'platform', { value: 'win32' }); } catch (_e) {}");
-    if (useLabel) shimLines.push(`try { require('os').platform = function () { return ${JSON.stringify(platformLabel)}; }; } catch (_e) {}`);
+    if (useLabel) shimLines.push(`try { const _os = require('os'); const _label = ${JSON.stringify(platformLabel)}; _os.platform = function () { return _label; }; _os.type = function () { return _label; }; } catch (_e) {}`);
     fs.writeFileSync(path.join(__dirname, '..', 'varnox-platform.js'), shimLines.join('\n') + '\n');
   }
 
