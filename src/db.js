@@ -96,6 +96,16 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
 );
 -- Bots catalog — the single source of truth (bots.json was removed).
 -- Only bots with a real, configured repo URL are listed here.
+CREATE TABLE IF NOT EXISTS coin_packs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  coins INTEGER NOT NULL,
+  price_ksh INTEGER NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  popular INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS bots (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -270,6 +280,62 @@ function getBot(id) {
   return publicBot(db.prepare('SELECT * FROM bots WHERE id = ?').get(id));
 }
 
+// --- Coin packs (top-up prices) — the single source of truth for M-Pesa ---
+// Packs live in the DB so the admin can change prices from Admin → Top-Up
+// Prices without a code change. `saveKsh` is computed, not stored: how much
+// cheaper this pack is than buying the same coins via the cheapest pack.
+// The default rate is KSh 50 = 30 coins (KSh 1.67/coin), with a small bulk
+// discount on the bigger packs.
+function publicPack(row) {
+  return {
+    id: row.id, coins: row.coins, priceKsh: row.price_ksh, price_ksh: row.price_ksh,
+    label: row.label || '', popular: !!row.popular, active: !!row.active,
+    sortOrder: row.sort_order, sort_order: row.sort_order, createdAt: row.created_at,
+  };
+}
+function getCoinPacks(activeOnly) {
+  const rows = db.prepare(
+    'SELECT * FROM coin_packs' + (activeOnly ? ' WHERE active = 1' : '') + ' ORDER BY sort_order, coins'
+  ).all().map(publicPack);
+  // Save vs the most expensive per-coin pack (usually the smallest pack).
+  const base = rows.length ? Math.max(...rows.map((p) => p.priceKsh / p.coins)) : 0;
+  return rows.map((p) => ({
+    ...p,
+    saveKsh: base ? Math.max(0, Math.round(base * p.coins - p.priceKsh)) : 0,
+    save_ksh: base ? Math.max(0, Math.round(base * p.coins - p.priceKsh)) : 0,
+  }));
+}
+function getCoinPackByCoins(coins) {
+  const row = db.prepare('SELECT * FROM coin_packs WHERE coins = ? AND active = 1').get(coins);
+  return row ? publicPack(row) : null;
+}
+// Seed the default packs once (only when the table is empty, so an admin's
+// edits are never overwritten by a restart). Old installs that already had
+// the hardcoded KSh 100 = 30 coins rate get the new KSh 50 = 30 coins rate
+// the first time this code runs with an empty table; a pack that was already
+// edited by the admin is left alone.
+if (db.prepare('SELECT COUNT(*) c FROM coin_packs').get().c === 0) {
+  const seedPacks = [
+    [30, 50, 'Deploy 1 bot for 30 days', 0, 1],
+    [100, 150, 'Deploy 3 bots for 30 days', 1, 2],
+    [200, 300, 'Deploy 6 bots for 30 days', 0, 3],
+    [500, 700, 'Deploy 16 bots for 30 days', 0, 4],
+  ];
+  const ins = db.prepare('INSERT INTO coin_packs (coins, price_ksh, label, popular, sort_order) VALUES (?, ?, ?, ?, ?)');
+  for (const p of seedPacks) ins.run(...p);
+} else {
+  // One-time migration for installs seeded with the old KSh 100 = 30 coins
+  // pack and never edited: move it to the new KSh 50 rate. If the admin
+  // already changed that pack's price, leave it alone.
+  const old = db.prepare('SELECT * FROM coin_packs WHERE coins = 30 AND price_ksh = 100').get();
+  if (old) {
+    db.prepare('UPDATE coin_packs SET price_ksh = 50 WHERE id = ?').run(old.id);
+    db.prepare("UPDATE coin_packs SET price_ksh = 150 WHERE coins = 100 AND price_ksh = 300").run();
+    db.prepare("UPDATE coin_packs SET price_ksh = 300 WHERE coins = 200 AND price_ksh = 550").run();
+    db.prepare("UPDATE coin_packs SET price_ksh = 700 WHERE coins = 500 AND price_ksh = 1200").run();
+  }
+}
+
 // Seed the catalog with ONLY the bot that has a real repo.
 // Placeholder / TODO bots were removed — the admin adds bots from the Admin section.
 db.prepare(
@@ -295,3 +361,6 @@ module.exports = db;
 module.exports.getBots = getBots;
 module.exports.getBot = getBot;
 module.exports.publicBot = publicBot;
+module.exports.getCoinPacks = getCoinPacks;
+module.exports.getCoinPackByCoins = getCoinPackByCoins;
+module.exports.publicPack = publicPack;
