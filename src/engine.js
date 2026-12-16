@@ -53,6 +53,18 @@ function containerName(appName) {
 function logPath(appName) {
   return path.join(LOGS_DIR, `${appName}.log`);
 }
+// Remove an app folder. Files the bot created may be root-owned (old
+// deploys ran containers as root), so a plain rm can fail with EACCES.
+// Fall back to a throwaway root container to delete the folder.
+async function removeWorkdir(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch (_e) { /* fall through */ }
+  try {
+    const parent = path.dirname(dir), base = path.basename(dir);
+    await execFileAsync('docker', ['run', '--rm', '-v', `${parent}:/cleanup`, BOT_IMAGE, 'sh', '-c', `rm -rf /cleanup/${base}`]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  } catch (_e) { /* leave what is left; the next step reports it */ }
+}
+
 function appendLog(appName, line) {
   fs.appendFileSync(logPath(appName), line + '\n');
 }
@@ -88,7 +100,7 @@ async function deployDocker(dep, bot) {
   const name = containerName(dep.app_name);
   // Clean any previous attempt for this app name.
   try { await execFileAsync('docker', ['rm', '-f', name]); } catch (_e) { /* not running */ }
-  fs.rmSync(workdir, { recursive: true, force: true });
+  await removeWorkdir(workdir);
 
   appendLog(dep.app_name, `[varnox] Cloning ${bot.repo} ...`);
   try {
@@ -131,6 +143,7 @@ async function deployDocker(dep, bot) {
     '--memory', `${memoryMb}m`,
     '--memory-swap', `${memoryMb}m`,
     '--restart', 'unless-stopped',
+    '--user', String(typeof process.getuid === 'function' ? process.getuid() : 1000),
     '--env', 'NODE_TLS_REJECT_UNAUTHORIZED=0',
     '-v', `${workdir}:/app`,
     '-v', `${path.join(__dirname, '..', 'varnox-platform.js')}:/varnox-platform.js:ro`,
@@ -164,7 +177,7 @@ async function dockerControl(appName, action) {
   if (action === 'remove') {
     stopLogStream(appName);
     await execFileAsync('docker', ['rm', '-f', name]);
-    fs.rmSync(path.join(APPS_DIR, appName), { recursive: true, force: true });
+    await removeWorkdir(path.join(APPS_DIR, appName));
     return;
   }
   const cmd = { start: 'start', stop: 'stop', restart: 'restart' }[action];
