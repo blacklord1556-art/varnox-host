@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   mpesa_ref TEXT,
   method TEXT NOT NULL DEFAULT 'mpesa',
   flw_tx_ref TEXT,
+  kopo_ref TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 -- Bots catalog — the single source of truth (bots.json was removed).
@@ -243,6 +244,12 @@ if (!hasColumn('purchase_orders', 'method')) {
 }
 if (!hasColumn('purchase_orders', 'flw_tx_ref')) {
   db.exec('ALTER TABLE purchase_orders ADD COLUMN flw_tx_ref TEXT');
+}
+// Kopo Kopo payments (added 2026-12-17): the payment-request location URL
+// returned by Kopo Kopo, so the callback/status routes can re-fetch the
+// payment from Kopo Kopo and verify it before crediting coins.
+if (!hasColumn('purchase_orders', 'kopo_ref')) {
+  db.exec('ALTER TABLE purchase_orders ADD COLUMN kopo_ref TEXT');
 }
 for (const [col, def] of [
   ['price_coins', "INTEGER NOT NULL DEFAULT 30"],
