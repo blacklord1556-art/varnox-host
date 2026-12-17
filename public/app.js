@@ -395,7 +395,7 @@ function renderApps() {
       <button class="btn btn-green btn-block" data-page="deploy">Deploy Now →</button>
     </div>`;
   $('#apps-list').innerHTML = createCard + (list.length === 0
-    ? `<div class="card" style="text-align:center;padding:32px 20px"><p style="font-size:28px">🖥️</p><p><b>No apps deployed yet</b></p><p class="muted">Click "Deploy Now" above to deploy your first bot.</p></div>`
+    ? `<div class="card apps-empty" style="text-align:center;padding:32px 20px"><p style="font-size:28px">🖥️</p><p><b>No apps deployed yet</b></p><p class="muted">Click "Deploy Now" above to deploy your first bot.</p></div>`
     : list.map((a) => `
     <div class="bot">
       <h3>${a.appName}</h3><div class="ver">${a.botName} · ${a.status} · worker: ${a.workerName || 'local'} · ${a.pricePaidCoins != null ? a.pricePaidCoins : 30} coins paid / ${a.durationDays != null ? a.durationDays : 30} days · expires ${new Date(a.expiresAt).toLocaleDateString()}</div>
