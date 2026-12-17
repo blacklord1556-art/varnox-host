@@ -192,3 +192,30 @@ label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
 .console-prompt{color:#2ecc71;font-family:ui-monospace,Menlo,monospace;font-size:15px;font-weight:700}
 .console-input-row input{flex:1;background:transparent;border:0;outline:none;color:#e5e7eb;font-family:ui-monospace,Menlo,monospace;font-size:13px}
 .console-input-row input::placeholder{color:#64748b}
+
+/* Deploy page — like Elite: toggle cards, session button inside the field, cost card, coins warning */
+.toggle-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.toggle-card{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#111827;border:1px solid #1f2937;border-radius:12px;padding:12px 14px;font-size:14px;font-weight:600;color:#f1f5f9;cursor:pointer;margin:0}
+.toggle-card span{line-height:1.25}
+.switch{position:relative;flex:none;width:46px;height:26px}
+.switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.switch .knob{position:absolute;inset:0;background:#1e293b;border:1px solid #334155;border-radius:20px;transition:background .2s;pointer-events:none}
+.switch .knob::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch input:checked + .knob{background:#15803d;border-color:#15803d}
+.switch input:checked + .knob::after{transform:translateX(20px)}
+.session-wrap{position:relative}
+.session-wrap input{padding-right:118px}
+.session-btn{position:absolute;top:50%;right:6px;transform:translateY(-50%);padding:8px 14px;font-size:13px;border-radius:8px;width:auto}
+.coins-warn{background:#42120b;border:1px solid #5c1910;color:#fca5a5;padding:12px 14px;border-radius:10px;font-size:13px;margin-top:16px}
+.coins-warn a{color:#10b981;font-weight:700}
+.cost-card{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#42120b;border:1px solid #5c1910;border-radius:12px;padding:14px 16px;margin-top:16px}
+.cost-left{display:flex;align-items:center;gap:12px}
+.cost-icon{font-size:22px}
+.cost-label{display:block;font-size:10px;letter-spacing:1px;color:#fca5a5;font-weight:700}
+.cost-value{font-size:20px;color:#f87171}
+.cost-value small{font-size:13px;color:#fca5a5;font-weight:400}
+.cost-balance{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:8px 12px;font-size:13px;color:#f1f5f9;white-space:nowrap}
+.create-server-card{border:1px dashed #2ecc71;background:#0a1118}
+.create-server-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.create-server-icon{font-size:26px;background:#0b2a2e;border-radius:12px;padding:8px 10px}
+.create-server-head h3{margin:0}
