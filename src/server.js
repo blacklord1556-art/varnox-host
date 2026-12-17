@@ -14,6 +14,7 @@ const engine = require('./engine');
 const workers = require('./workers');
 const minibot = require('./minibot');
 const { initiateStkPush, mpesaConfigured } = require('./mpesa');
+const { flutterwaveConfigured, flutterwaveSecretHash, makeTxRef, createPayment, verifyTransaction } = require('./flutterwave');
 const adminRouter = require('./admin');
 
 const app = express();
@@ -241,7 +242,7 @@ app.post('/api/coins/redeem', authMiddleware, (req, res) => {
 });
 
 app.get('/api/coins/packs', (_req, res) => {
-  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured() });
+  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured() });
 });
 
 app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
@@ -288,6 +289,97 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
     res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   } catch (_e) {
     res.json({ ResultCode: 0, ResultDesc: 'Accepted with errors' });
+  }
+});
+
+// --- Flutterwave (M-Pesa / card, no Till needed) ---------------------------
+// Create a hosted checkout for a pack. The user pays on Flutterwave's page;
+// coins move only after server-side verification (see below), never on the
+// strength of the redirect alone.
+app.post('/api/coins/purchase/flutterwave', authMiddleware, async (req, res) => {
+  const { packCoins } = req.body || {};
+  const pack = getCoinPackByCoins(Number(packCoins));
+  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const info = db.prepare(
+    "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method) VALUES (?, ?, ?, 'pending', 'flutterwave')"
+  ).run(req.user.id, pack.coins, pack.priceKsh);
+  const orderId = info.lastInsertRowid;
+  const txRef = makeTxRef(orderId);
+  db.prepare('UPDATE purchase_orders SET flw_tx_ref = ? WHERE id = ?').run(txRef, orderId);
+  try {
+    const { link } = await createPayment({
+      txRef,
+      amountKsh: pack.priceKsh,
+      email: req.user.email,
+      name: req.user.username || undefined,
+    });
+    res.status(201).json({ orderId, pack, status: 'pending', link, txRef });
+  } catch (e) {
+    res.status(501).json({
+      orderId, pack, status: 'pending',
+      error: e.message,
+    });
+  }
+});
+
+// Credit an order from a VERIFIED Flutterwave transaction. Returns
+// { ok, already } — already means the order was paid before (double
+// verify / double webhook), so the coins are not credited twice.
+function creditFlutterwaveOrder(order, tx) {
+  if (!tx || tx.status !== 'successful') return { ok: false, reason: 'Payment was not successful.' };
+  if (String(tx.tx_ref) !== String(order.flw_tx_ref)) return { ok: false, reason: 'Reference mismatch.' };
+  if (String(tx.currency) !== 'KES') return { ok: false, reason: 'Wrong currency.' };
+  if (Number(tx.amount) < Number(order.amount_ksh)) return { ok: false, reason: 'Amount paid is less than the pack price.' };
+  if (order.status === 'paid') return { ok: true, already: true };
+  db.transaction(() => {
+    db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
+      .run(String(tx.id || ''), order.id);
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+  })();
+  return { ok: true };
+}
+
+// Verify after the Flutterwave redirect (?status=&tx_ref=&transaction_id=).
+// The redirect query is untrusted input — the transaction is re-checked
+// with Flutterwave's API before any coins move.
+app.get('/api/coins/purchase/flutterwave/verify', authMiddleware, async (req, res) => {
+  const { transaction_id: transactionId, tx_ref: txRef } = req.query || {};
+  if (!transactionId || !txRef) return res.status(400).json({ error: 'Missing transaction details.' });
+  const order = db.prepare("SELECT * FROM purchase_orders WHERE flw_tx_ref = ? AND method = 'flutterwave'").get(String(txRef));
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (order.user_id !== req.user.id) return res.status(403).json({ error: 'Not your order.' });
+  try {
+    const tx = await verifyTransaction(transactionId);
+    const result = creditFlutterwaveOrder(order, tx);
+    if (!result.ok) return res.json({ paid: false, status: tx.status, error: result.reason, orderId: order.id });
+    res.json({ paid: true, already: !!result.already, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  } catch (e) {
+    res.status(502).json({ paid: false, error: e.message, orderId: order.id });
+  }
+});
+
+// Flutterwave webhook — a hint only. The verif-hash header must match the
+// secret hash set in the Flutterwave dashboard, and the transaction is
+// still verified with the API before coins move. Always answers 200 so
+// Flutterwave stops retrying a good delivery.
+app.post('/api/coins/flutterwave/webhook', async (req, res) => {
+  try {
+    const secretHash = flutterwaveSecretHash();
+    if (secretHash && req.headers['verif-hash'] !== secretHash) {
+      return res.status(401).json({ error: 'Bad webhook hash.' });
+    }
+    const data = (req.body && req.body.data) || {};
+    const txRef = String(data.tx_ref || '');
+    if (!txRef || !data.id) return res.json({ ok: true });
+    const order = db.prepare("SELECT * FROM purchase_orders WHERE flw_tx_ref = ? AND method = 'flutterwave'").get(txRef);
+    if (!order || order.status === 'paid') return res.json({ ok: true });
+    try {
+      const tx = await verifyTransaction(data.id);
+      creditFlutterwaveOrder(order, tx);
+    } catch (_e) { /* verification failed — leave the order pending; the redirect verify can still catch it */ }
+    res.json({ ok: true });
+  } catch (_e) {
+    res.json({ ok: true });
   }
 });
 
