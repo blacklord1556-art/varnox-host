@@ -102,6 +102,8 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   kopo_ref TEXT,
   inta_ref TEXT,
   payalo_ref TEXT,
+  jambo_ref TEXT,
+  ipay_ref TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 -- Bots catalog — the single source of truth (bots.json was removed).
@@ -262,6 +264,17 @@ if (!hasColumn('purchase_orders', 'inta_ref')) {
 }
 if (!hasColumn('purchase_orders', 'payalo_ref')) {
   db.exec('ALTER TABLE purchase_orders ADD COLUMN payalo_ref TEXT');
+}
+// JamboPay + iPay payments (added 2026-12-17): jambo_ref is the
+// JamboPay merchantReference returned by the checkout request;
+// ipay_ref is the iPay sid returned by the initiator call. Both let
+// the status/callback routes re-fetch the payment from the gateway
+// and verify it before crediting coins.
+if (!hasColumn('purchase_orders', 'jambo_ref')) {
+  db.exec('ALTER TABLE purchase_orders ADD COLUMN jambo_ref TEXT');
+}
+if (!hasColumn('purchase_orders', 'ipay_ref')) {
+  db.exec('ALTER TABLE purchase_orders ADD COLUMN ipay_ref TEXT');
 }
 for (const [col, def] of [
   ['price_coins', "INTEGER NOT NULL DEFAULT 30"],
