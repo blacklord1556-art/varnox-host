@@ -227,3 +227,11 @@ label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
 .create-server-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .create-server-icon{font-size:26px;background:#0b2a2e;border-radius:12px;padding:8px 10px}
 .create-server-head h3{margin:0}
+
+/* My Apps — like Elite: green banner, dashed empty state, page footer */
+.apps-banner{background:linear-gradient(180deg,#14532d,#0f2e1d);border:1px solid #166534;border-radius:16px;padding:20px;margin-top:16px;color:#fff}
+.apps-banner-kicker{font-size:15px;font-weight:600;color:#bbf7d0}
+.apps-banner h2{font-size:24px;margin:4px 0 6px;color:#fff}
+.apps-banner p{font-size:13px;color:#d1fae5;margin:0}
+.apps-empty{border:1px dashed #334155;background:#0a1118}
+.page-footer{text-align:center;color:var(--muted);font-size:12px;margin:32px 0 8px}
