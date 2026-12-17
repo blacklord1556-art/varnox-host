@@ -602,6 +602,12 @@ async function loadPacks() {
     // Kopo Kopo button only shows once the backend has its keys.
     const kopoCard = $('#kopo-card');
     if (kopoCard) kopoCard.style.display = d.kopokopoConfigured ? '' : 'none';
+    // IntaSend button only shows once the backend has its keys.
+    const intaCard = $('#inta-card');
+    if (intaCard) intaCard.style.display = d.intasendConfigured ? '' : 'none';
+    // Payalo button only shows once the backend has its keys.
+    const payaloCard = $('#payalo-card');
+    if (payaloCard) payaloCard.style.display = d.payaloConfigured ? '' : 'none';
   } catch (e) { $('#packs').innerHTML = '<div class="error">' + e.message + '</div>'; }
 }
 // Flutterwave return: after paying on Flutterwave's page the user lands
@@ -698,6 +704,73 @@ $('#pay-kopo-btn').addEventListener('click', async () => {
         }
       } catch (_e) { /* keep polling; the callback may still land */ }
     }, 5000);
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+$('#pay-inta-btn').addEventListener('click', async () => {
+  const msg = $('#inta-msg'); msg.innerHTML = '';
+  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const phone = $('#mpesa-phone').value.trim();
+  if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
+  msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
+  try {
+    const d = await api('/api/coins/purchase/intasend', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Waiting for confirmation…</p>';
+    // Poll for up to ~2 minutes (the customer has about a minute to enter
+    // their PIN); the IntaSend webhook credits the coins even if the buyer
+    // closes this page, so a timeout is not a failure.
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const s = await api('/api/coins/purchase/intasend/status/' + d.orderId);
+        if (s.paid) {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="success">✅ Payment confirmed! +' + s.packCoins + ' coins. Your balance is now ' + s.coins + ' coins.</div>';
+          loadOverview();
+        } else if (s.status === 'FAILED' || s.status === 'CANCELED') {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="error">Payment failed. ' + (s.error || 'Check your M-Pesa balance and try again.') + '</div>';
+        } else if (s.status === 'PARTIAL') {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="error">Only part of the amount was paid — coins are not credited for partial payments. Pay the full pack amount to try again.</div>';
+        } else if (tries >= 24) {
+          clearInterval(timer);
+          msg.innerHTML = '<p class="muted">Still waiting — if you paid, your coins will appear once IntaSend confirms it. You can leave this page.</p>';
+        }
+      } catch (_e) { /* keep polling; the webhook may still land */ }
+    }, 5000);
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+$('#pay-payalo-btn').addEventListener('click', async () => {
+  const msg = $('#payalo-msg'); msg.innerHTML = '';
+  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const phone = $('#mpesa-phone').value.trim();
+  if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
+  msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
+  try {
+    const d = await api('/api/coins/purchase/payalo', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Confirmation can take a couple of minutes; you can leave this page and your coins will appear once Payalo confirms it.</p>';
+    // Payalo asks for at most one status check every 2 minutes, so poll
+    // on a 2-minute interval for up to ~10 minutes; the Payalo callback
+    // credits the coins even if the buyer closes this page.
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const s = await api('/api/coins/purchase/payalo/status/' + d.orderId);
+        if (s.paid) {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="success">✅ Payment confirmed! +' + s.packCoins + ' coins. Your balance is now ' + s.coins + ' coins.</div>';
+          loadOverview();
+        } else if (s.status === 'failed') {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="error">Payment failed. ' + (s.error || 'Check your M-Pesa balance and try again.') + '</div>';
+        } else if (tries >= 5) {
+          clearInterval(timer);
+          msg.innerHTML = '<p class="muted">Still waiting — if you paid, your coins will appear once Payalo confirms it. You can leave this page.</p>';
+        }
+      } catch (_e) { /* keep polling; the callback may still land */ }
+    }, 120000);
   } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
 });
 
