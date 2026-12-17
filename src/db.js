@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   method TEXT NOT NULL DEFAULT 'mpesa',
   flw_tx_ref TEXT,
   kopo_ref TEXT,
+  inta_ref TEXT,
+  payalo_ref TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 -- Bots catalog — the single source of truth (bots.json was removed).
@@ -250,6 +252,16 @@ if (!hasColumn('purchase_orders', 'flw_tx_ref')) {
 // payment from Kopo Kopo and verify it before crediting coins.
 if (!hasColumn('purchase_orders', 'kopo_ref')) {
   db.exec('ALTER TABLE purchase_orders ADD COLUMN kopo_ref TEXT');
+}
+// IntaSend + Payalo payments (added 2026-12-17): inta_ref is the IntaSend
+// invoice_id returned by the STK Push; payalo_ref is the Payalo
+// gatewayReference. Both let the status/callback routes re-fetch the
+// payment from the gateway and verify it before crediting coins.
+if (!hasColumn('purchase_orders', 'inta_ref')) {
+  db.exec('ALTER TABLE purchase_orders ADD COLUMN inta_ref TEXT');
+}
+if (!hasColumn('purchase_orders', 'payalo_ref')) {
+  db.exec('ALTER TABLE purchase_orders ADD COLUMN payalo_ref TEXT');
 }
 for (const [col, def] of [
   ['price_coins', "INTEGER NOT NULL DEFAULT 30"],
