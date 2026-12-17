@@ -39,6 +39,7 @@ function showPage(page) {
     if (el) el.classList.toggle('hidden', p !== page);
   });
   $$('.bottom-nav button[data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
+  $$('#drawer a[data-page]').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
   closeDrawer();
   if (page === 'overview') loadOverview();
   if (page === 'deploy') loadBots();
@@ -47,8 +48,8 @@ function showPage(page) {
   if (page === 'purchase') loadPacks();
   if (page === 'admin') loadAdmin();
 }
-function openDrawer() { $('#drawer').classList.add('open'); $('#scrim').classList.remove('hidden'); }
-function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.add('hidden'); }
+function openDrawer() { $('#drawer').classList.add('open'); $('#scrim').classList.remove('hidden'); $('#menu-btn').textContent = '✕'; }
+function closeDrawer() { $('#drawer').classList.remove('open'); $('#scrim').classList.add('hidden'); const mb = $('#menu-btn'); if (mb) mb.textContent = '☰'; }
 
 document.addEventListener('click', (e) => {
   const nav = e.target.closest('[data-nav]');
@@ -56,7 +57,7 @@ document.addEventListener('click', (e) => {
   const page = e.target.closest('[data-page]');
   if (page) { e.preventDefault(); showPage(page.dataset.page); }
 });
-$('#menu-btn').addEventListener('click', openDrawer);
+$('#menu-btn').addEventListener('click', () => { $('#drawer').classList.contains('open') ? closeDrawer() : openDrawer(); });
 $('#scrim').addEventListener('click', closeDrawer);
 $('#nav-redeem').addEventListener('click', () => { showPage('overview'); setTimeout(() => $('#redeem-code').focus(), 50); });
 
@@ -216,6 +217,8 @@ async function enterDashboard() {
     const displayName = user.username || user.email.split('@')[0];
     $('#greeting').textContent = '🌙 ' + greeting() + ', ' + displayName;
     $('#avatar').textContent = (displayName[0] || 'b').toLowerCase();
+    const da = $('#drawer-avatar'); if (da) da.textContent = (displayName[0] || 'b').toLowerCase();
+    const du = $('#drawer-username'); if (du) du.textContent = displayName;
     // Admin link is visible ONLY to admins (role comes from /api/me JWT).
     const isAdmin = user.role === 'admin' || user.is_admin === 1;
     $('#admin-drawer-link').classList.toggle('hidden', !isAdmin);
