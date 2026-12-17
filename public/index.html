@@ -357,6 +357,16 @@
         <button class="btn btn-block" id="pay-flw-btn">Pay with Flutterwave</button>
         <div id="flw-msg"></div>
       </div>
+      <div class="card" id="kopo-card" style="display:none"><label>Pay with Kopo Kopo (STK Push)</label>
+        <p class="muted" style="font-size:12px">Uses the M-Pesa number above — we send an STK Push to it. Enter your M-Pesa PIN on your phone to pay. Cheapest M-Pesa rate.</p>
+        <div style="display:flex;gap:8px">
+          <input id="kopo-first" placeholder="First name" style="flex:1">
+          <input id="kopo-last" placeholder="Last name" style="flex:1">
+        </div>
+        <div style="height:12px"></div>
+        <button class="btn btn-green btn-block" id="pay-kopo-btn">Send STK Push</button>
+        <div id="kopo-msg"></div>
+      </div>
     </div>
 
     <div id="page-contact" class="hidden">
