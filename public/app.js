@@ -225,6 +225,8 @@ async function enterDashboard() {
     $('#admin-drawer-heading').classList.toggle('hidden', !isAdmin);
   }
   showPage('overview');
+  // If the user just came back from Flutterwave's checkout, verify the payment.
+  handleFlutterwaveReturn();
 }
 
 async function loadOverview() {
@@ -594,7 +596,34 @@ async function loadPacks() {
         <div class="row"><h3>${p.coins} Coins ${p.popular ? '· POPULAR' : ''}</h3><b>KSh ${p.priceKsh}</b></div>
         <p>${p.label}${p.saveKsh ? ' · Save KSh ' + p.saveKsh : ''}</p>
       </div>`).join('');
+    // Flutterwave button only shows once the backend has its keys.
+    const flwCard = $('#flw-card');
+    if (flwCard) flwCard.style.display = d.flutterwaveConfigured ? '' : 'none';
   } catch (e) { $('#packs').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+// Flutterwave return: after paying on Flutterwave's page the user lands
+// back here with ?status=&tx_ref=&transaction_id=. Verify server-side
+// (the redirect query alone is never trusted) and show the result.
+async function handleFlutterwaveReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const transactionId = params.get('transaction_id');
+  const txRef = params.get('tx_ref');
+  if (!transactionId || !txRef) return;
+  // Clean the payment query out of the address bar.
+  window.history.replaceState({}, '', window.location.pathname);
+  showPage('purchase');
+  const msg = $('#flw-msg'); if (msg) msg.innerHTML = '<p class="muted">Confirming your payment…</p>';
+  try {
+    const d = await api('/api/coins/purchase/flutterwave/verify?transaction_id=' + encodeURIComponent(transactionId) + '&tx_ref=' + encodeURIComponent(txRef));
+    if (msg) {
+      msg.innerHTML = d.paid
+        ? '<div class="success">✅ Payment confirmed! +' + d.packCoins + ' coins. Your balance is now ' + d.coins + ' coins.</div>'
+        : '<div class="error">Payment not confirmed: ' + (d.error || d.status || 'unknown') + '</div>';
+    }
+    loadOverview();
+  } catch (e) {
+    if (msg) msg.innerHTML = '<div class="error">' + e.message + '</div>';
+  }
 }
 // Landing page Coin Packs card — same prices as Purchase Coins, so an admin
 // price change shows up here too (the static text in index.html is only a
@@ -623,6 +652,16 @@ $('#pay-btn').addEventListener('click', async () => {
   try {
     const d = await api('/api/coins/purchase', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone: $('#mpesa-phone').value.trim() }) });
     msg.innerHTML = '<div class="success">Order #' + d.orderId + ' saved as pending. ' + (d.mpesa && d.mpesa.message ? d.mpesa.message : '') + '</div>';
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+$('#pay-flw-btn').addEventListener('click', async () => {
+  const msg = $('#flw-msg'); msg.innerHTML = '';
+  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  msg.innerHTML = '<p class="muted">Opening Flutterwave checkout…</p>';
+  try {
+    const d = await api('/api/coins/purchase/flutterwave', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack }) });
+    if (d.link) { window.location.href = d.link; return; }
+    msg.innerHTML = '<div class="error">' + (d.error || 'Flutterwave did not return a payment link.') + '</div>';
   } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
 });
 
