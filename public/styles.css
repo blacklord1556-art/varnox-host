@@ -145,12 +145,20 @@ label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
 .bottom-nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:420px;background:var(--bg2);border-top:1px solid var(--border);display:flex;gap:8px;padding:10px 12px;z-index:20}
 .bottom-nav button{flex:1;padding:10px 6px;border-radius:8px;font-size:12px;font-weight:600;border:1px solid transparent;background:transparent;color:var(--muted)}
 .bottom-nav button.active{background:var(--green-dark);color:#fff;border-color:var(--green-border)}
-/* sidebar drawer */
-.drawer{position:fixed;top:0;left:0;bottom:0;width:260px;background:var(--bg2);border-right:1px solid var(--border);padding:20px;z-index:30;transform:translateX(-105%);transition:transform .2s}
+/* sidebar drawer — like Elite: floating card below the header, icons, green active pill, user footer */
+.drawer{position:fixed;top:72px;left:12px;bottom:12px;width:280px;max-width:calc(100vw - 24px);background:#0a1118;border:1px solid var(--border);border-radius:16px;padding:16px 14px;z-index:30;transform:translateX(-115%);transition:transform .2s;overflow-y:auto}
 .drawer.open{transform:none}
 .drawer h4{font-size:11px;color:var(--muted);letter-spacing:1px;margin:18px 0 6px}
-.drawer a,.drawer button{display:block;width:100%;text-align:left;background:none;border:none;color:#e2e8f0;padding:9px 6px;font-size:14px;cursor:pointer}
-.drawer a:hover,.drawer button:hover{color:var(--green)}
+.drawer h4:first-of-type{margin-top:4px}
+.drawer a{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:none;color:#cbd5e1;padding:10px 12px;font-size:14px;cursor:pointer;border-radius:10px;text-decoration:none}
+.drawer a:hover{color:#fff;background:#111827}
+.drawer a.active{background:#0d2b1a;color:#2ecc71;font-weight:600}
+.dicon{font-size:16px;width:20px;text-align:center;flex:none}
+.drawer-user{display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);margin-top:18px;padding-top:14px}
+.drawer-avatar{width:34px;height:34px;border-radius:50%;background:#1e293b;border:2px solid #3689e9;display:flex;align-items:center;justify-content:center;font-size:14px;color:#f1f5f9;flex:none}
+.drawer-username{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer-logout{flex:none;background:#7f1d1d;border:1px solid #991b1b;color:#fecaca;padding:8px 12px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+.drawer-logout:hover{background:#991b1b;color:#fff}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:25}
 /* bot catalog */
 .bot{border:1px solid var(--border);border-radius:12px;padding:14px;margin-top:10px;background:var(--card)}
