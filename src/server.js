@@ -16,6 +16,8 @@ const minibot = require('./minibot');
 const { initiateStkPush, mpesaConfigured } = require('./mpesa');
 const { flutterwaveConfigured, flutterwaveSecretHash, makeTxRef, createPayment, verifyTransaction } = require('./flutterwave');
 const { kopokopoConfigured, initiateStkPush: initiateKopoStkPush, getPaymentRequest } = require('./kopokopo');
+const { intasendConfigured, intasendWebhookChallenge, initiateStkPush: initiateIntaStkPush, getInvoice } = require('./intasend');
+const { payaloConfigured, callbackKeyValid: payaloCallbackKeyValid, initiateStkPush: initiatePayaloStkPush, getTransactionByGatewayRef } = require('./payalo');
 const adminRouter = require('./admin');
 
 const app = express();
@@ -243,7 +245,7 @@ app.post('/api/coins/redeem', authMiddleware, (req, res) => {
 });
 
 app.get('/api/coins/packs', (_req, res) => {
-  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured(), kopokopoConfigured: kopokopoConfigured() });
+  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured(), kopokopoConfigured: kopokopoConfigured(), intasendConfigured: intasendConfigured(), payaloConfigured: payaloConfigured() });
 });
 
 app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
@@ -483,6 +485,232 @@ app.post('/api/coins/kopokopo/callback', async (req, res) => {
     } catch (_e) {
       res.status(502).json({ ok: false, error: 'Verification failed — retrying.' });
     }
+  } catch (_e) {
+    res.json({ ok: true });
+  }
+});
+
+// --- IntaSend (M-Pesa STK Push) --------------------------------------------
+// Send an STK Push to the buyer's phone. The buyer enters their M-Pesa PIN;
+// the frontend polls the status route below while the buyer waits.
+app.post('/api/coins/purchase/intasend', authMiddleware, async (req, res) => {
+  const { packCoins, phone } = req.body || {};
+  const pack = getCoinPackByCoins(Number(packCoins));
+  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
+  const info = db.prepare(
+    "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'intasend', ?)"
+  ).run(req.user.id, pack.coins, pack.priceKsh, String(phone).trim());
+  const orderId = info.lastInsertRowid;
+  try {
+    const { invoiceId, state } = await initiateIntaStkPush({
+      orderId,
+      pack,
+      phone: String(phone).trim(),
+    });
+    db.prepare('UPDATE purchase_orders SET inta_ref = ? WHERE id = ?').run(invoiceId, orderId);
+    res.status(201).json({ orderId, pack, status: 'pending', invoiceId, state });
+  } catch (e) {
+    res.status(501).json({ orderId, pack, status: 'pending', error: e.message });
+  }
+});
+
+// Credit an order from an invoice re-fetched from IntaSend. Idempotent —
+// a paid order is never credited twice, so the webhook and the status
+// poll can both run. Only COMPLETE fulfils; PARTIAL never does.
+function creditIntasendOrder(order, invoice) {
+  if (!invoice || invoice.state !== 'COMPLETE') return { ok: false, reason: 'Payment was not complete.' };
+  if (invoice.api_ref && String(invoice.api_ref) !== `VARNOX-${order.id}`) return { ok: false, reason: 'Reference mismatch.' };
+  if (String(invoice.currency) !== 'KES') return { ok: false, reason: 'Wrong currency.' };
+  if (Number(invoice.value) < Number(order.amount_ksh)) return { ok: false, reason: 'Amount paid is less than the pack price.' };
+  if (order.status === 'paid') return { ok: true, already: true };
+  db.transaction(() => {
+    db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
+      .run(String(invoice.mpesa_reference || invoice.provider_ref || ''), order.id);
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+  })();
+  return { ok: true };
+}
+
+// Poll while the buyer waits for (or finishes) the STK prompt. Re-checks
+// with IntaSend every time — the webhook may not have landed yet.
+app.get('/api/coins/purchase/intasend/status/:id', authMiddleware, async (req, res) => {
+  const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'intasend'").get(Number(req.params.id));
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (order.user_id !== req.user.id) return res.status(403).json({ error: 'Not your order.' });
+  if (order.status === 'paid') return res.json({ paid: true, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  if (!order.inta_ref) return res.json({ paid: false, status: 'pending', orderId: order.id });
+  try {
+    const invoice = await getInvoice(order.inta_ref);
+    if (!invoice) return res.json({ paid: false, status: 'pending', error: 'Invoice not found at IntaSend.', orderId: order.id });
+    if (invoice.state === 'FAILED' || invoice.state === 'CANCELED') {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ paid: false, status: invoice.state, error: invoice.failed_reason || 'Payment failed.', orderId: order.id });
+    }
+    if (invoice.state === 'PARTIAL') {
+      return res.json({ paid: false, status: 'PARTIAL', error: 'Only part of the amount was paid — coins are not credited for partial payments.', orderId: order.id });
+    }
+    const result = creditIntasendOrder(order, invoice);
+    if (!result.ok && invoice.state !== 'COMPLETE') return res.json({ paid: false, status: invoice.state, orderId: order.id });
+    if (!result.ok) return res.json({ paid: false, status: invoice.state, error: result.reason, orderId: order.id });
+    res.json({ paid: true, already: !!result.already, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  } catch (e) {
+    res.status(502).json({ paid: false, error: e.message, orderId: order.id });
+  }
+});
+
+// IntaSend webhook — a `collection_event` fires whenever an invoice is
+// created or changes state. The payload is NEVER trusted on its own:
+// the `challenge` must match the one set in the IntaSend dashboard
+// (webhooks are not signed — the challenge is the only proof of origin),
+// and the invoice is re-fetched from IntaSend before coins move.
+// Always answers 200 so IntaSend stops retrying a good delivery.
+app.post('/api/coins/intasend/webhook', async (req, res) => {
+  try {
+    const body = req.body || {};
+    if (body.topic && body.topic !== 'collection_event') return res.json({ ok: true });
+    const challenge = intasendWebhookChallenge();
+    if (challenge && body.challenge !== challenge) {
+      return res.status(401).json({ error: 'Bad webhook challenge.' });
+    }
+    const invoiceId = String(body.invoice_id || '');
+    const apiRef = String(body.api_ref || '');
+    if (!invoiceId && !apiRef) return res.json({ ok: true });
+    let order = invoiceId
+      ? db.prepare("SELECT * FROM purchase_orders WHERE inta_ref = ? AND method = 'intasend'").get(invoiceId)
+      : null;
+    if (!order && apiRef) {
+      const orderId = Number(apiRef.replace(/[^0-9]/g, ''));
+      if (orderId) order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'intasend'").get(orderId);
+    }
+    if (!order || order.status === 'paid') return res.json({ ok: true });
+    if (body.state === 'FAILED' || body.state === 'CANCELED') {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ ok: true });
+    }
+    if (body.state !== 'COMPLETE') return res.json({ ok: true });
+    try {
+      const invoice = await getInvoice(order.inta_ref || invoiceId);
+      if (invoice) creditIntasendOrder(order, invoice);
+    } catch (_e) { /* verification failed — leave the order pending; the status poll can still catch it */ }
+    res.json({ ok: true });
+  } catch (_e) {
+    res.json({ ok: true });
+  }
+});
+
+// --- Payalo (M-Pesa STK Push, direct pay-in) -------------------------------
+// Send an STK Push to the buyer's phone. The buyer enters their M-Pesa PIN;
+// Payalo POSTs the result to the callback below, and the frontend polls
+// the status route while the buyer waits (at most once every 2 minutes —
+// that is Payalo's polling rule).
+app.post('/api/coins/purchase/payalo', authMiddleware, async (req, res) => {
+  const { packCoins, phone } = req.body || {};
+  const pack = getCoinPackByCoins(Number(packCoins));
+  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
+  const nameBase = (req.user.username || req.user.email.split('@')[0] || 'Varnox').replace(/[^A-Za-z ]/g, ' ').trim();
+  const nameParts = nameBase.split(/\s+/).filter(Boolean);
+  const info = db.prepare(
+    "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'payalo', ?)"
+  ).run(req.user.id, pack.coins, pack.priceKsh, String(phone).trim());
+  const orderId = info.lastInsertRowid;
+  try {
+    const { gatewayReference, merchantReference } = await initiatePayaloStkPush({
+      orderId,
+      userId: req.user.id,
+      pack,
+      phone: String(phone).trim(),
+      firstName: (nameParts[0] || 'Varnox').trim(),
+      lastName: (nameParts.slice(1).join(' ') || 'Customer').trim(),
+      email: req.user.email,
+    });
+    db.prepare('UPDATE purchase_orders SET payalo_ref = ? WHERE id = ?').run(gatewayReference, orderId);
+    res.status(201).json({ orderId, pack, status: 'pending', gatewayReference, merchantReference });
+  } catch (e) {
+    res.status(501).json({ orderId, pack, status: 'pending', error: e.message });
+  }
+});
+
+// Credit an order from a transaction re-fetched from Payalo. Idempotent —
+// a paid order is never credited twice, so the callback and the status
+// poll can both run. finalAmount can be null even on success, so fall
+// back to requestedAmount (per Payalo's docs).
+function creditPayaloOrder(order, tx) {
+  if (!tx || tx.status !== 'success') return { ok: false, reason: 'Payment was not successful.' };
+  if (tx.merchantReference && !String(tx.merchantReference).startsWith(`VARNOX-${order.id}-`)) return { ok: false, reason: 'Reference mismatch.' };
+  const amount = tx.finalAmount || tx.requestedAmount;
+  if (!amount || String(amount.currency) !== 'KES') return { ok: false, reason: 'Wrong currency.' };
+  if (Number(amount.value) < Number(order.amount_ksh)) return { ok: false, reason: 'Amount paid is less than the pack price.' };
+  if (order.status === 'paid') return { ok: true, already: true };
+  db.transaction(() => {
+    db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
+      .run(String(tx.providerReference || ''), order.id);
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+  })();
+  return { ok: true };
+}
+
+// A "failed" with transaction_placement_expired and no completedAt is NOT
+// final yet (Payalo had not started the payment) — keep it pending.
+function payaloFailedIsFinal(tx) {
+  if (!tx || tx.status !== 'failed') return false;
+  return !(tx.errorCode === 'transaction_placement_expired' && !tx.completedAt);
+}
+
+// Poll while the buyer waits for (or finishes) the STK prompt. Re-checks
+// with Payalo every time — the callback is one attempt with no retry, so
+// it may never land.
+app.get('/api/coins/purchase/payalo/status/:id', authMiddleware, async (req, res) => {
+  const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'payalo'").get(Number(req.params.id));
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (order.user_id !== req.user.id) return res.status(403).json({ error: 'Not your order.' });
+  if (order.status === 'paid') return res.json({ paid: true, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  if (!order.payalo_ref) return res.json({ paid: false, status: 'pending', orderId: order.id });
+  try {
+    const tx = await getTransactionByGatewayRef(order.payalo_ref);
+    if (!tx) return res.json({ paid: false, status: 'pending', error: 'Payment not found at Payalo.', orderId: order.id });
+    if (payaloFailedIsFinal(tx)) {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ paid: false, status: 'failed', error: tx.errorMessage || 'Payment failed.', orderId: order.id });
+    }
+    const result = creditPayaloOrder(order, tx);
+    if (!result.ok && tx.status !== 'success') return res.json({ paid: false, status: tx.status, orderId: order.id });
+    if (!result.ok) return res.json({ paid: false, status: tx.status, error: result.reason, orderId: order.id });
+    res.json({ paid: true, already: !!result.already, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  } catch (e) {
+    res.status(502).json({ paid: false, error: e.message, orderId: order.id });
+  }
+});
+
+// Payalo callback — the result of a Direct Pay-In, posted to the resultUrl
+// sent in the payment request. The payload is NEVER trusted on its own:
+// the X-API-KEY header must match the brand API key (there is no
+// signature — the header is the only proof of origin), and the
+// transaction is re-fetched from Payalo before coins move. Payalo makes
+// one attempt with no retry, so a 2xx is always answered — a failed
+// verification cannot be retried, and the status poll is the backstop.
+app.post('/api/coins/payalo/callback', async (req, res) => {
+  try {
+    if (!payaloCallbackKeyValid(req.headers['x-api-key'])) {
+      return res.status(401).json({ error: 'Bad API key.' });
+    }
+    const tx = req.body || {};
+    const mref = String(tx.merchantReference || '');
+    const orderId = Number(mref.replace(/^VARNOX-/, '').split('-')[0]);
+    if (!mref || !orderId) return res.json({ ok: true });
+    const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'payalo'").get(orderId);
+    if (!order || order.status === 'paid') return res.json({ ok: true });
+    if (payaloFailedIsFinal(tx)) {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ ok: true });
+    }
+    if (tx.status !== 'success') return res.json({ ok: true });
+    try {
+      const fresh = await getTransactionByGatewayRef(tx.gatewayReference || order.payalo_ref);
+      if (fresh) creditPayaloOrder(order, fresh);
+    } catch (_e) { /* leave pending; the status poll can still catch it */ }
+    res.json({ ok: true });
   } catch (_e) {
     res.json({ ok: true });
   }
