@@ -59,8 +59,30 @@ function friendlyPairError(e) {
 }
 
 // --- Engine lifecycle -------------------------------------------------------
+// The engine outlives the backend (it is not in the backend's process
+// group), so a backend restart would otherwise leave a stale engine holding
+// port 3101 — and the new backend would think the stale one is its own.
+// Track the engine PID so a fresh backend stops the stale one first.
+const PID_FILE = path.resolve(__dirname, '..', 'logs', 'minibot-engine.pid');
+
+function killStaleEngine() {
+  try {
+    if (!fs.existsSync(PID_FILE)) return;
+    const pid = Number(fs.readFileSync(PID_FILE, 'utf8').trim());
+    if (!pid) return;
+    try {
+      const cwd = fs.readlinkSync(`/proc/${pid}/cwd`);
+      if (cwd === XULTRA_DIR) {
+        process.kill(pid, 'SIGTERM');
+        console.log(`[minibot] stopped stale X Ultra engine (PID ${pid})`);
+      }
+    } catch (_) { /* already dead, or not ours */ }
+  } catch (_) { /* no pidfile — nothing to stop */ }
+}
+
 function spawnEngine() {
   if (child && child.exitCode === null) return;
+  killStaleEngine();
   try {
     // One shared fd for the child's stdout+stderr (a WriteStream object is
     // rejected by spawn's stdio validation; a raw fd is not).
@@ -77,6 +99,7 @@ function spawnEngine() {
       stdio: ['ignore', logFd, logFd],
     });
     fs.closeSync(logFd); // the child keeps its own copy of the fd
+    try { fs.writeFileSync(PID_FILE, String(child.pid)); } catch (_) { /* non-fatal */ }
   } catch (e) {
     console.error('[minibot] X Ultra spawn failed:', e.message);
     return;
@@ -96,6 +119,9 @@ async function waitReady() {
   engineReady = (async () => {
     const deadline = Date.now() + 60 * 1000;
     while (Date.now() < deadline) {
+      if (!child || child.exitCode !== null) {
+        throw new Error('The MiniBot engine stopped while starting. Check logs/minibot-xultra.log.');
+      }
       try {
         const r = await xultra('/health', { timeoutMs: 3000 });
         if (r.ok && r.json && r.json.status === 'alive') {
