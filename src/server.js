@@ -15,6 +15,7 @@ const workers = require('./workers');
 const minibot = require('./minibot');
 const { initiateStkPush, mpesaConfigured } = require('./mpesa');
 const { flutterwaveConfigured, flutterwaveSecretHash, makeTxRef, createPayment, verifyTransaction } = require('./flutterwave');
+const { kopokopoConfigured, initiateStkPush: initiateKopoStkPush, getPaymentRequest } = require('./kopokopo');
 const adminRouter = require('./admin');
 
 const app = express();
@@ -242,7 +243,7 @@ app.post('/api/coins/redeem', authMiddleware, (req, res) => {
 });
 
 app.get('/api/coins/packs', (_req, res) => {
-  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured() });
+  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured(), kopokopoConfigured: kopokopoConfigured() });
 });
 
 app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
@@ -378,6 +379,110 @@ app.post('/api/coins/flutterwave/webhook', async (req, res) => {
       creditFlutterwaveOrder(order, tx);
     } catch (_e) { /* verification failed — leave the order pending; the redirect verify can still catch it */ }
     res.json({ ok: true });
+  } catch (_e) {
+    res.json({ ok: true });
+  }
+});
+
+// --- Kopo Kopo (M-Pesa STK Push, cheapest M-Pesa rate) ---------------------
+// Send an STK Push to the buyer's phone. The buyer enters their M-Pesa PIN;
+// Kopo Kopo POSTs the result to the callback below, and the frontend polls
+// the status route while the buyer waits.
+app.post('/api/coins/purchase/kopokopo', authMiddleware, async (req, res) => {
+  const { packCoins, phone, firstName, lastName } = req.body || {};
+  const pack = getCoinPackByCoins(Number(packCoins));
+  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
+  const nameBase = (req.user.username || req.user.email.split('@')[0] || 'Varnox').replace(/[^A-Za-z ]/g, ' ').trim();
+  const nameParts = nameBase.split(/\s+/).filter(Boolean);
+  const info = db.prepare(
+    "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'kopokopo', ?)"
+  ).run(req.user.id, pack.coins, pack.priceKsh, String(phone).trim());
+  const orderId = info.lastInsertRowid;
+  try {
+    const { location, id } = await initiateKopoStkPush({
+      orderId,
+      userId: req.user.id,
+      pack,
+      phone: String(phone).trim(),
+      firstName: (firstName || nameParts[0] || 'Varnox').trim(),
+      lastName: (lastName || nameParts.slice(1).join(' ') || 'Customer').trim(),
+      email: req.user.email,
+    });
+    db.prepare('UPDATE purchase_orders SET kopo_ref = ? WHERE id = ?').run(location, orderId);
+    res.status(201).json({ orderId, pack, status: 'pending', location, paymentId: id });
+  } catch (e) {
+    res.status(501).json({ orderId, pack, status: 'pending', error: e.message });
+  }
+});
+
+// Credit an order from a payment request re-fetched from Kopo Kopo.
+// attrs = the request's attributes. Idempotent — a paid order is never
+// credited twice, so the callback and the status poll can both run.
+function creditKopokopoOrder(order, attrs) {
+  if (!attrs || attrs.status !== 'Success') return { ok: false, reason: 'Payment was not successful.' };
+  const resource = (attrs.event && attrs.event.resource) || null;
+  if (!resource || resource.status !== 'Received') return { ok: false, reason: 'Payment not received.' };
+  if (String(resource.currency) !== 'KES') return { ok: false, reason: 'Wrong currency.' };
+  if (Number(resource.amount) < Number(order.amount_ksh)) return { ok: false, reason: 'Amount paid is less than the pack price.' };
+  const meta = attrs.metadata || {};
+  if (meta.reference && String(meta.reference) !== `VARNOX-${order.id}`) return { ok: false, reason: 'Reference mismatch.' };
+  if (order.status === 'paid') return { ok: true, already: true };
+  db.transaction(() => {
+    db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
+      .run(String(resource.reference || ''), order.id);
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+  })();
+  return { ok: true };
+}
+
+// Poll while the buyer waits for (or finishes) the STK prompt. Re-checks
+// with Kopo Kopo every time — the callback may not have landed yet.
+app.get('/api/coins/purchase/kopokopo/status/:id', authMiddleware, async (req, res) => {
+  const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'kopokopo'").get(Number(req.params.id));
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (order.user_id !== req.user.id) return res.status(403).json({ error: 'Not your order.' });
+  if (order.status === 'paid') return res.json({ paid: true, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  if (!order.kopo_ref) return res.json({ paid: false, status: 'pending', orderId: order.id });
+  try {
+    const attrs = await getPaymentRequest(order.kopo_ref);
+    if (attrs.status === 'Failed') {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ paid: false, status: 'Failed', orderId: order.id });
+    }
+    const result = creditKopokopoOrder(order, attrs);
+    if (!result.ok && attrs.status !== 'Success') return res.json({ paid: false, status: attrs.status, orderId: order.id });
+    if (!result.ok) return res.json({ paid: false, status: attrs.status, error: result.reason, orderId: order.id });
+    res.json({ paid: true, already: !!result.already, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  } catch (e) {
+    res.status(502).json({ paid: false, error: e.message, orderId: order.id });
+  }
+});
+
+// Kopo Kopo callback — the result of an STK Push, posted to the callback_url
+// sent in the payment request. The payload is NEVER trusted on its own:
+// the payment request is re-fetched from Kopo Kopo and only that verdict
+// credits coins. A verification failure answers 502 so Kopo Kopo retries.
+app.post('/api/coins/kopokopo/callback', async (req, res) => {
+  try {
+    const attrs = (req.body && req.body.data && req.body.data.attributes) || null;
+    const meta = (attrs && attrs.metadata) || {};
+    const ref = String(meta.reference || '');
+    const orderId = Number(ref.replace(/[^0-9]/g, ''));
+    if (!attrs || !orderId) return res.json({ ok: true });
+    const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'kopokopo'").get(orderId);
+    if (!order || order.status === 'paid') return res.json({ ok: true });
+    if (attrs.status === 'Failed') {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ ok: true });
+    }
+    try {
+      const fresh = await getPaymentRequest(order.kopo_ref || (attrs._links && attrs._links.self) || '');
+      creditKopokopoOrder(order, fresh);
+      res.json({ ok: true });
+    } catch (_e) {
+      res.status(502).json({ ok: false, error: 'Verification failed — retrying.' });
+    }
   } catch (_e) {
     res.json({ ok: true });
   }
