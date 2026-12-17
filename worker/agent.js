@@ -100,7 +100,8 @@ function stopLogStream(appName) {
 }
 
 async function deploy(body) {
-  const { appName, repoUrl, sessionId, prefix, ownerNumber, autoReadStatus, autoViewStatus, startCommand, memoryMb, runEnv } = body || {};
+  const { appName, repoUrl, sessionId, prefix, ownerNumber, autoReadStatus, autoViewStatus,
+    welcomeMessage, autoLikeStatus, autoRecording, autoTyping, autoReact, startCommand, memoryMb, runEnv } = body || {};
   if (!appName || !APP_NAME_RE.test(String(appName))) throw Object.assign(new Error('App name must be lowercase, no spaces, 3-32 characters.'), { status: 400 });
   if (!repoUrl || !String(repoUrl).startsWith('https://')) throw Object.assign(new Error('BOT_REPO_NOT_CONFIGURED: no GitHub repo URL was sent for this bot.'), { status: 400, code: 'BOT_REPO_NOT_CONFIGURED' });
   if (!sessionId || String(sessionId).trim().length < 8) throw Object.assign(new Error('Paste a valid session ID.'), { status: 400 });
@@ -130,6 +131,11 @@ async function deploy(body) {
     `OWNER_NUMBER=${ownerNumber || ''}`,
     `AUTO_READ_STATUS=${autoReadStatus ? 'true' : 'false'}`,
     `AUTO_VIEW_STATUS=${autoViewStatus ? 'true' : 'false'}`,
+    `WELCOME_MESSAGE=${welcomeMessage ? 'true' : 'false'}`,
+    `AUTO_LIKE_STATUS=${autoLikeStatus ? 'true' : 'false'}`,
+    `AUTO_RECORDING=${autoRecording ? 'true' : 'false'}`,
+    `AUTO_TYPING=${autoTyping ? 'true' : 'false'}`,
+    `AUTO_REACT=${autoReact ? 'true' : 'false'}`,
   );
   fs.writeFileSync(path.join(workdir, '.env'), envLines.join('\n') + '\n');
   const useShim = !!(body && (body.platformShim ?? body.platform_shim));
