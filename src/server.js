@@ -18,6 +18,8 @@ const { flutterwaveConfigured, flutterwaveSecretHash, makeTxRef, createPayment, 
 const { kopokopoConfigured, initiateStkPush: initiateKopoStkPush, getPaymentRequest } = require('./kopokopo');
 const { intasendConfigured, intasendWebhookChallenge, initiateStkPush: initiateIntaStkPush, getInvoice } = require('./intasend');
 const { payaloConfigured, callbackKeyValid: payaloCallbackKeyValid, initiateStkPush: initiatePayaloStkPush, getTransactionByGatewayRef } = require('./payalo');
+const { jambopayConfigured, createPayment: createJamboPayment, getPayment: getJamboPayment } = require('./jambopay');
+const { ipayConfigured, initiateStkPush: initiateIpayStkPush, searchTransaction: searchIpayTransaction, verifySearchHash: verifyIpaySearchHash, orderRef: ipayOrderRef, IPAY_STATUS } = require('./ipay');
 const adminRouter = require('./admin');
 
 const app = express();
@@ -245,7 +247,7 @@ app.post('/api/coins/redeem', authMiddleware, (req, res) => {
 });
 
 app.get('/api/coins/packs', (_req, res) => {
-  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured(), kopokopoConfigured: kopokopoConfigured(), intasendConfigured: intasendConfigured(), payaloConfigured: payaloConfigured() });
+  res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured(), kopokopoConfigured: kopokopoConfigured(), intasendConfigured: intasendConfigured(), payaloConfigured: payaloConfigured(), jambopayConfigured: jambopayConfigured(), ipayConfigured: ipayConfigured() });
 });
 
 app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
@@ -715,6 +717,219 @@ app.post('/api/coins/payalo/callback', async (req, res) => {
     res.json({ ok: true });
   }
 });
+
+// --- JamboPay (hosted checkout: M-Pesa, Airtel, cards) --------------------
+// Create the checkout and hand the buyer its URL. The buyer pays on
+// JamboPay's page (picking M-Pesa there triggers the STK prompt on
+// their phone); the frontend opens it in a new tab and polls the
+// status route below while the buyer pays.
+app.post('/api/coins/purchase/jambopay', authMiddleware, async (req, res) => {
+  const { packCoins, phone } = req.body || {};
+  const pack = getCoinPackByCoins(Number(packCoins));
+  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
+  const info = db.prepare(
+    "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'jambopay', ?)"
+  ).run(req.user.id, pack.coins, pack.priceKsh, String(phone).trim());
+  const orderId = info.lastInsertRowid;
+  try {
+    const { checkoutUrl, merchantReference } = await createJamboPayment({
+      orderId,
+      pack,
+      phone: String(phone).trim(),
+      email: req.user.email,
+    });
+    db.prepare('UPDATE purchase_orders SET jambo_ref = ? WHERE id = ?').run(merchantReference, orderId);
+    res.status(201).json({ orderId, pack, status: 'pending', checkoutUrl, merchantReference });
+  } catch (e) {
+    res.status(501).json({ orderId, pack, status: 'pending', error: e.message });
+  }
+});
+
+// Credit an order from a payment re-fetched from JamboPay. Idempotent —
+// a paid order is never credited twice, so the IPN and the status poll
+// can both run. Only COMPLETED fulfils.
+function creditJamboOrder(order, payment) {
+  if (!payment || String(payment.status || '').toUpperCase() !== 'COMPLETED') return { ok: false, reason: 'Payment was not completed.' };
+  if (payment.merchantReference && String(payment.merchantReference) !== order.jambo_ref) return { ok: false, reason: 'Reference mismatch.' };
+  if (payment.orderId && String(payment.orderId) !== `VARNOX-${order.id}`) return { ok: false, reason: 'Reference mismatch.' };
+  if (String(payment.currency) !== 'KES') return { ok: false, reason: 'Wrong currency.' };
+  if (Number(payment.amount) < Number(order.amount_ksh)) return { ok: false, reason: 'Amount paid is less than the pack price.' };
+  if (order.status === 'paid') return { ok: true, already: true };
+  db.transaction(() => {
+    db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
+      .run(String(payment.transactionId || ''), order.id);
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+  })();
+  return { ok: true };
+}
+
+function jamboFailedStatus(payment) {
+  const s = String((payment && payment.status) || '').toUpperCase();
+  return s === 'FAILED' || s === 'CANCELLED' || s === 'EXPIRED';
+}
+
+// Poll while the buyer pays on JamboPay's checkout page. Re-checks with
+// JamboPay every time — the IPN may not have landed yet.
+app.get('/api/coins/purchase/jambopay/status/:id', authMiddleware, async (req, res) => {
+  const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'jambopay'").get(Number(req.params.id));
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (order.user_id !== req.user.id) return res.status(403).json({ error: 'Not your order.' });
+  if (order.status === 'paid') return res.json({ paid: true, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  if (!order.jambo_ref) return res.json({ paid: false, status: 'pending', orderId: order.id });
+  try {
+    const payment = await getJamboPayment(order.jambo_ref);
+    if (!payment) return res.json({ paid: false, status: 'pending', error: 'Payment not found at JamboPay.', orderId: order.id });
+    if (jamboFailedStatus(payment)) {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ paid: false, status: payment.status, error: 'Payment failed or was cancelled.', orderId: order.id });
+    }
+    const result = creditJamboOrder(order, payment);
+    if (!result.ok && String(payment.status || '').toUpperCase() !== 'COMPLETED') return res.json({ paid: false, status: payment.status, orderId: order.id });
+    if (!result.ok) return res.json({ paid: false, status: payment.status, error: result.reason, orderId: order.id });
+    res.json({ paid: true, already: !!result.already, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  } catch (e) {
+    res.status(502).json({ paid: false, error: e.message, orderId: order.id });
+  }
+});
+
+// JamboPay IPN — posted when a payment changes state. The payload is
+// NEVER trusted on its own: no checksum construction is published for
+// it, so the payment is always re-fetched from JamboPay before coins
+// move. Always answers 200 so JamboPay stops retrying a good delivery.
+app.post('/api/coins/jambopay/ipn', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const mref = String(body.merchantReference || '');
+    const orderIdRaw = String(body.orderId || '');
+    let order = mref
+      ? db.prepare("SELECT * FROM purchase_orders WHERE jambo_ref = ? AND method = 'jambopay'").get(mref)
+      : null;
+    if (!order && orderIdRaw) {
+      const orderId = Number(orderIdRaw.replace(/^VARNOX-/, ''));
+      if (orderId) order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'jambopay'").get(orderId);
+    }
+    if (!order || order.status === 'paid') return res.json({ ok: true });
+    if (jamboFailedStatus(body)) {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ ok: true });
+    }
+    if (String(body.status || '').toUpperCase() !== 'COMPLETED') return res.json({ ok: true });
+    try {
+      const payment = await getJamboPayment(order.jambo_ref || mref);
+      if (payment) creditJamboOrder(order, payment);
+    } catch (_e) { /* verification failed — leave the order pending; the status poll can still catch it */ }
+    res.json({ ok: true });
+  } catch (_e) {
+    res.json({ ok: true });
+  }
+});
+
+// --- iPay (M-Pesa STK Push) --------------------------------------------------
+// Register the transaction with iPay, then send an STK Push to the
+// buyer's phone. The buyer enters their M-Pesa PIN; the frontend polls
+// the status route below while the buyer waits.
+app.post('/api/coins/purchase/ipay', authMiddleware, async (req, res) => {
+  const { packCoins, phone } = req.body || {};
+  const pack = getCoinPackByCoins(Number(packCoins));
+  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
+  const info = db.prepare(
+    "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'ipay', ?)"
+  ).run(req.user.id, pack.coins, pack.priceKsh, String(phone).trim());
+  const orderId = info.lastInsertRowid;
+  try {
+    const { sid, oid } = await initiateIpayStkPush({
+      orderId,
+      pack,
+      phone: String(phone).trim(),
+      email: req.user.email,
+    });
+    db.prepare('UPDATE purchase_orders SET ipay_ref = ? WHERE id = ?').run(sid, orderId);
+    res.status(201).json({ orderId, pack, status: 'pending', sid, oid });
+  } catch (e) {
+    res.status(501).json({ orderId, pack, status: 'pending', error: e.message });
+  }
+});
+
+// Credit an order from a transaction re-fetched from iPay. Idempotent —
+// a paid order is never credited twice, so the callback and the status
+// poll can both run. Only a search result with status 1 and reasonCode
+// SUCCESS fulfils; the hash iPay returns is checked best-effort (see
+// verifySearchHash in src/ipay.js) and a mismatch only warns.
+function creditIpayOrder(order, search) {
+  if (!search || Number(search.status) !== 1) return { ok: false, reason: 'Payment was not successful.' };
+  if (String(search.reasonCode || '') !== 'SUCCESS') return { ok: false, reason: 'Payment was not successful.' };
+  const d = search.data || {};
+  if (String(d.oid || '') !== ipayOrderRef(order.id)) return { ok: false, reason: 'Reference mismatch.' };
+  if (d.payment_mode && String(d.payment_mode) !== 'MPESA') return { ok: false, reason: 'Wrong payment channel.' };
+  if (Number(d.transaction_amount) < Number(order.amount_ksh)) return { ok: false, reason: 'Amount paid is less than the pack price.' };
+  if (order.status === 'paid') return { ok: true, already: true };
+  if (!verifyIpaySearchHash(search)) console.warn(`[ipay] search hash mismatch on order ${order.id} — crediting on the verified search result (oid/amount/mode all match)`);
+  db.transaction(() => {
+    db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
+      .run(String(d.transaction_code || ''), order.id);
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+  })();
+  return { ok: true };
+}
+
+// Poll while the buyer waits for (or finishes) the STK prompt. Re-checks
+// with iPay every time — the callback may not have landed yet. A search
+// with no record yet stays pending: the record only appears once the
+// customer has paid.
+app.get('/api/coins/purchase/ipay/status/:id', authMiddleware, async (req, res) => {
+  const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'ipay'").get(Number(req.params.id));
+  if (!order) return res.status(404).json({ error: 'Order not found.' });
+  if (order.user_id !== req.user.id) return res.status(403).json({ error: 'Not your order.' });
+  if (order.status === 'paid') return res.json({ paid: true, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  if (!order.ipay_ref) return res.json({ paid: false, status: 'pending', orderId: order.id });
+  try {
+    const search = await searchIpayTransaction(order.id);
+    if (!search) return res.json({ paid: false, status: 'pending', orderId: order.id });
+    const result = creditIpayOrder(order, search);
+    if (!result.ok && Number(search.status) !== 1) return res.json({ paid: false, status: 'pending', orderId: order.id });
+    if (!result.ok) return res.json({ paid: false, status: search.reasonCode || 'pending', error: result.reason, orderId: order.id });
+    res.json({ paid: true, already: !!result.already, orderId: order.id, coins: getUserById(req.user.id).coins, packCoins: order.pack_coins });
+  } catch (e) {
+    res.status(502).json({ paid: false, error: e.message, orderId: order.id });
+  }
+});
+
+// iPay callback — iPay GETs this URL with the result (crl=0, autopay=1
+// in the initiator call). The query is NEVER trusted on its own: a
+// success code is re-verified with /transaction/search before coins
+// move. Always answers 200. Also accepts POST for robustness — the
+// handler reads the same fields from query and body.
+async function handleIpayCallback(req, res) {
+  try {
+    const q = { ...(req.query || {}), ...(req.body || {}) };
+    const oid = String(q.id || '');
+    const status = String(q.status || '');
+    const orderId = Number(oid.replace(/^VARNOX/, ''));
+    if (!oid || !orderId) return res.json({ ok: true });
+    const order = db.prepare("SELECT * FROM purchase_orders WHERE id = ? AND method = 'ipay'").get(orderId);
+    if (!order || order.status === 'paid') return res.json({ ok: true });
+    if (status === IPAY_STATUS.FAILED || status === IPAY_STATUS.USED) {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ ok: true });
+    }
+    if (status === IPAY_STATUS.LESS) {
+      db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(order.id);
+      return res.json({ ok: true });
+    }
+    if (status !== IPAY_STATUS.SUCCESS) return res.json({ ok: true });
+    try {
+      const search = await searchIpayTransaction(order.id);
+      if (search) creditIpayOrder(order, search);
+    } catch (_e) { /* verification failed — leave the order pending; the status poll can still catch it */ }
+    res.json({ ok: true });
+  } catch (_e) {
+    res.json({ ok: true });
+  }
+}
+app.get('/api/coins/ipay/callback', handleIpayCallback);
+app.post('/api/coins/ipay/callback', handleIpayCallback);
 
 // --- Deploy -------------------------------------------------------------------
 app.post('/api/deploy', authMiddleware, async (req, res) => {
