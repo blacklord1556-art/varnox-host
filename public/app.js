@@ -293,30 +293,56 @@ window.openConfigure = function (botId) {
   const b = bots.find((x) => x.id === botId);
   if (!b) return;
   const has = (f) => b.fields.includes(f);
+  const cost = b.priceCoins != null ? b.priceCoins : 30;
+  const days = b.durationDays != null ? b.durationDays : 30;
+  const balance = user && user.coins != null ? user.coins : null;
+  const canAfford = balance == null || balance >= cost;
+  const toggles = [
+    ['welcomeMessage', 'Welcome<br>Message', true],
+    ['autoLikeStatus', 'Auto Like<br>Status', true],
+    ['autoRecording', 'Auto<br>Recording', false],
+    ['autoTyping', 'Auto<br>Typing', false],
+    ['autoRead', 'Auto<br>Read', false],
+    ['autoViewStatus', 'Auto View<br>Status', false],
+    ['autoReact', 'Auto<br>React', false],
+  ];
   $('#configure-wrap').innerHTML = `
     <div class="card" id="configure-card">
       <h2>Configure ${b.name}</h2><p class="muted">Bot Config</p>
       <form id="deploy-form">
         <label>App Name</label>
-        <input name="appName" placeholder="my-bot" required>
-        <p class="muted" style="font-size:12px;margin-top:4px">Name your bot (lowercase, no spaces)</p>
+        <input name="appName" placeholder="my-whatsapp-bot" required pattern="[a-z][a-z0-9-]{2,29}" maxlength="30" title="3-30 characters — lowercase letters, numbers, hyphens">
+        <p class="muted" style="font-size:12px;margin-top:4px">3–30 characters — lowercase letters, numbers, hyphens</p>
         <label>Session ID</label>
-        ${b.pairSiteUrl ? `<p style="margin:6px 0 8px"><a class="btn" href="${b.pairSiteUrl}" target="_blank" rel="noopener">🔗 Get Session ID — Pairing Site</a></p>` : ''}
-        <input name="sessionId" placeholder="${b.sessionPrefix}..." required>
-        <p class="muted" style="font-size:12px;margin-top:4px">${b.pairSiteUrl ? 'No session ID yet? Tap the button, get it from the pairing site first, then come back here and paste it.' : 'Paste your session ID — ask the admin for this bot\'s pairing site link.'}</p>
+        <div class="session-wrap">
+          <input name="sessionId" placeholder="${b.sessionPrefix}..." required>
+          ${b.pairSiteUrl ? `<button type="button" class="btn btn-green session-btn" onclick="window.open('${b.pairSiteUrl}', '_blank')">Get Session</button>` : ''}
+        </div>
+        <p class="muted" style="font-size:12px;margin-top:4px">${b.pairSiteUrl ? 'No session ID yet? Tap Get Session, get it from the pairing site first, then come back here and paste it.' : 'Paste your session ID — ask the admin for this bot\'s pairing site link.'}</p>
         <label>Command Prefix</label>
-        <input name="prefix" placeholder="." value=".">
+        <input name="prefix" placeholder="Default is ." value=".">
         <p class="muted" style="font-size:12px;margin-top:4px">Default prefix for bot commands</p>
         ${has('ownerNumber') ? '<label>Owner Number</label><input name="ownerNumber" placeholder="2547XXXXXXXX"><p class="muted" style="font-size:12px;margin-top:4px">Your WhatsApp number with country code</p>' : ''}
-        ${has('autoReadStatus') ? '<label><input type="checkbox" name="autoReadStatus" checked style="width:auto"> Auto Read Status</label><label><input type="checkbox" name="autoViewStatus" checked style="width:auto"> Auto View Status</label>' : ''}
-        <p style="color:#d9822b;font-weight:700;margin-top:14px">COST: ${(b.priceCoins != null ? b.priceCoins : 30)} COINS / ${(b.durationDays != null ? b.durationDays : 30)} DAYS</p>
-        <div style="height:12px"></div>
-        <button class="btn btn-green btn-block" type="submit">Deploy Now</button>
+        <div class="toggle-grid">
+          ${toggles.map(([name, label, on]) => `
+          <label class="toggle-card"><span>${label}</span><span class="switch"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span class="knob"></span></span></label>`).join('')}
+        </div>
+        ${balance != null && !canAfford ? `<div class="coins-warn">⚠&nbsp; You need ${cost} coins but only have ${balance}. <a href="#" data-page="purchase">Purchase coins →</a></div>` : ''}
+        <div class="cost-card">
+          <div class="cost-left"><span class="cost-icon">🪙</span><span><span class="cost-label">DEPLOY COST</span><b class="cost-value">${cost} <small>coins</small></b></span></div>
+          <span class="cost-balance">💳&nbsp; Balance: <b>${balance != null ? balance : '…'}</b></span>
+        </div>
+        <div style="height:14px"></div>
+        <button class="btn btn-green btn-block" type="submit" ${canAfford ? '' : 'disabled'}>🚀 Deploy for ${cost} coins</button>
         <button class="btn btn-ghost btn-block" type="button" onclick="document.getElementById('configure-wrap').innerHTML=''">Change</button>
         <div id="deploy-msg"></div>
       </form>
+      <p class="muted" style="text-align:center;margin-top:18px;font-size:12px">© 2026 Varnox Host. All rights reserved.</p>
     </div>`;
   document.getElementById('configure-card').scrollIntoView({ behavior: 'smooth' });
+  if (balance == null) {
+    api('/api/me').then((me) => { user = me.user; const el = document.querySelector('#configure-card .cost-balance b'); if (el) el.textContent = me.user.coins; }).catch(() => {});
+  }
   $('#deploy-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -330,8 +356,13 @@ window.openConfigure = function (botId) {
           sessionId: fd.get('sessionId'),
           prefix: fd.get('prefix') || '.',
           ownerNumber: fd.get('ownerNumber') || '',
-          autoReadStatus: !!fd.get('autoReadStatus'),
+          welcomeMessage: !!fd.get('welcomeMessage'),
+          autoLikeStatus: !!fd.get('autoLikeStatus'),
+          autoRecording: !!fd.get('autoRecording'),
+          autoTyping: !!fd.get('autoTyping'),
+          autoReadStatus: !!fd.get('autoRead'),
           autoViewStatus: !!fd.get('autoViewStatus'),
+          autoReact: !!fd.get('autoReact'),
         }),
       });
       msg.innerHTML = '<div class="success">Deployed! ' + d.app.appName + ' is ' + d.app.status + '. Balance: ' + d.coins + ' coins. Opening the console…</div>';
@@ -355,8 +386,13 @@ $('#app-tabs').addEventListener('click', (e) => {
 });
 function renderApps() {
   const list = apps.filter((a) => appFilter === 'all' || a.status === appFilter);
-  $('#apps-list').innerHTML = list.length === 0
-    ? `<div class="card" style="text-align:center;padding:32px 20px"><p style="font-size:28px">🖥️</p><p><b>No apps deployed yet</b></p><p class="muted">Deploy your first bot and it will show up here.</p><div style="height:12px"></div><button class="btn btn-green" data-page="deploy">Deploy Now</button></div>`
+  const createCard = `
+    <div class="card create-server-card">
+      <div class="create-server-head"><span class="create-server-icon">🖥️</span><div><h3>Create a Server</h3><p class="muted">Deploy a new bot for 30 coins (30 days)</p></div></div>
+      <button class="btn btn-green btn-block" data-page="deploy">Deploy Now →</button>
+    </div>`;
+  $('#apps-list').innerHTML = createCard + (list.length === 0
+    ? `<div class="card" style="text-align:center;padding:32px 20px"><p style="font-size:28px">🖥️</p><p><b>No apps deployed yet</b></p><p class="muted">Click "Deploy Now" above to deploy your first bot.</p></div>`
     : list.map((a) => `
     <div class="bot">
       <h3>${a.appName}</h3><div class="ver">${a.botName} · ${a.status} · worker: ${a.workerName || 'local'} · ${a.pricePaidCoins != null ? a.pricePaidCoins : 30} coins paid / ${a.durationDays != null ? a.durationDays : 30} days · expires ${new Date(a.expiresAt).toLocaleDateString()}</div>
@@ -370,7 +406,7 @@ function renderApps() {
         <button class="btn btn-red" onclick="deleteApp(${a.id})">Delete</button>
       </div>
       <div id="app-msg-${a.id}"></div>
-    </div>`).join('');
+    </div>`).join(''));
 }
 window.appAction = async function (id, action) {
   try {
