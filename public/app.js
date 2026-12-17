@@ -446,7 +446,7 @@ $('#dashboard-recover-btn').addEventListener('click', async () => {
     picker.innerHTML = apps.length === 0
       ? '<p class="muted">No apps yet — deploy a bot first, then you can recover it here if it logs out.</p>'
       : '<p class="muted" style="font-size:12px">Pick the app that logged out:</p>' + apps.map((a) => `
-        <div class="row" style="justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid #1e293b">
+        <div class="row" style="justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border)">
           <span><b>${a.appName}</b> <span class="muted" style="font-size:12px">· ${a.botName} · ${a.status}</span></span>
           <button class="btn btn-green" onclick="recoverFromDashboard(${a.id})">Recover</button>
         </div>`).join('');
@@ -658,8 +658,8 @@ async function loadLandingPacks() {
 }
 window.selectPack = function (coins, el) {
   selectedPack = coins;
-  $$('#packs .bot').forEach((x) => x.style.borderColor = '#1e293b');
-  el.style.borderColor = '#2ecc71';
+  $$('#packs .bot').forEach((x) => x.style.borderColor = 'var(--border)');
+  el.style.borderColor = 'var(--green)';
 };
 $('#pay-btn').addEventListener('click', async () => {
   const msg = $('#pay-msg'); msg.innerHTML = '';
@@ -1376,3 +1376,13 @@ window.adminDeleteDeployment = async function (id) {
   }
   show('landing');
 })();
+
+/* Theme — Mechon-style: dark is the default (html starts with class="dark");
+   the toggle switches to light and remembers the choice in localStorage
+   ('varnox-theme'). The pre-paint script in index.html applies the stored
+   theme before first paint so the page never flashes the wrong one. */
+function varnoxTheme(){return document.documentElement.classList.contains('dark')?'dark':'light'}
+function varnoxThemeIcons(){var dark=varnoxTheme()==='dark';document.querySelectorAll('.theme-toggle').forEach(function(b){b.textContent=dark?'☀️':'🌙';b.title=dark?'Light theme':'Dark theme'})}
+function varnoxToggleTheme(){var next=varnoxTheme()==='dark'?'light':'dark';var apply=function(){document.documentElement.classList.toggle('dark',next==='dark')};var doc=document;if(doc.startViewTransition&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){doc.startViewTransition(apply)}else{apply()}try{localStorage.setItem('varnox-theme',next)}catch(e){}varnoxThemeIcons()}
+document.querySelectorAll('.theme-toggle').forEach(function(b){b.addEventListener('click',varnoxToggleTheme)});
+varnoxThemeIcons();
