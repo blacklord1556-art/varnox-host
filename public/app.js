@@ -1383,6 +1383,6 @@ window.adminDeleteDeployment = async function (id) {
    theme before first paint so the page never flashes the wrong one. */
 function varnoxTheme(){return document.documentElement.classList.contains('dark')?'dark':'light'}
 function varnoxThemeIcons(){var dark=varnoxTheme()==='dark';document.querySelectorAll('.theme-toggle').forEach(function(b){b.textContent=dark?'☀️':'🌙';b.title=dark?'Light theme':'Dark theme'})}
-function varnoxToggleTheme(){var next=varnoxTheme()==='dark'?'light':'dark';var apply=function(){document.documentElement.classList.toggle('dark',next==='dark')};var doc=document;if(doc.startViewTransition&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){doc.startViewTransition(apply)}else{apply()}try{localStorage.setItem('varnox-theme',next)}catch(e){}varnoxThemeIcons()}
+function varnoxToggleTheme(){var next=varnoxTheme()==='dark'?'light':'dark';var apply=function(){document.documentElement.classList.toggle('dark',next==='dark');varnoxThemeIcons()};var doc=document;if(doc.startViewTransition&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){doc.startViewTransition(apply)}else{apply()}try{localStorage.setItem('varnox-theme',next)}catch(e){}}
 document.querySelectorAll('.theme-toggle').forEach(function(b){b.addEventListener('click',varnoxToggleTheme)});
 varnoxThemeIcons();
