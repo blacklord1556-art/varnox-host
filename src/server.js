@@ -523,8 +523,8 @@ app.post('/api/add-bot', authMiddleware, (req, res) => {
   res.status(201).json({ id: info.lastInsertRowid, status: 'pending', message: 'Submitted. All bots are reviewed before listing.' });
 });
 
-// MiniBot — a real lightweight WhatsApp bot, paired with a real 8-digit
-// code from WhatsApp (see src/minibot.js). Free: no coins charged.
+// MiniBot — the user's own Varnox X Ultra bot as the MiniBot engine, paired
+// with a real 8-digit code from WhatsApp (see src/minibot.js). Free: no coins.
 app.post('/api/minibot', authMiddleware, async (req, res) => {
   const { botName, phone } = req.body || {};
   try {
@@ -537,25 +537,25 @@ app.post('/api/minibot', authMiddleware, async (req, res) => {
         'Open WhatsApp → Linked Devices → Link a Device',
         'Enter the code to connect your MiniBot',
       ],
-      note: 'The code is valid for about 4 minutes. Once linked, your MiniBot answers .ping, .menu and .alive.',
+      note: 'The code is valid for about 4 minutes. Once linked, your MiniBot is the full Varnox X Ultra bot — hundreds of commands, starting with .menu.',
     });
   } catch (e) {
     res.status(e.status || 502).json({ error: e.message || 'Could not get a pair code.' });
   }
 });
 
-app.get('/api/minibot', authMiddleware, (req, res) => {
-  res.json({ minibots: minibot.listMinibots(db, req.user.id) });
+app.get('/api/minibot', authMiddleware, async (req, res) => {
+  res.json({ minibots: await minibot.listMinibots(db, req.user.id) });
 });
 
-app.get('/api/minibot/:id', authMiddleware, (req, res) => {
-  const row = minibot.getMinibot(db, Number(req.params.id), req.user.id);
+app.get('/api/minibot/:id', authMiddleware, async (req, res) => {
+  const row = await minibot.getMinibot(db, Number(req.params.id), req.user.id);
   if (!row) return res.status(404).json({ error: 'MiniBot not found.' });
   res.json(row);
 });
 
-app.delete('/api/minibot/:id', authMiddleware, (req, res) => {
-  if (!minibot.deleteMinibot(db, Number(req.params.id), req.user.id)) {
+app.delete('/api/minibot/:id', authMiddleware, async (req, res) => {
+  if (!(await minibot.deleteMinibot(db, Number(req.params.id), req.user.id))) {
     return res.status(404).json({ error: 'MiniBot not found.' });
   }
   res.json({ ok: true });
