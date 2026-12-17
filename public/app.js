@@ -608,6 +608,12 @@ async function loadPacks() {
     // Payalo button only shows once the backend has its keys.
     const payaloCard = $('#payalo-card');
     if (payaloCard) payaloCard.style.display = d.payaloConfigured ? '' : 'none';
+    // JamboPay button only shows once the backend has its keys.
+    const jamboCard = $('#jambo-card');
+    if (jamboCard) jamboCard.style.display = d.jambopayConfigured ? '' : 'none';
+    // iPay button only shows once the backend has its keys.
+    const ipayCard = $('#ipay-card');
+    if (ipayCard) ipayCard.style.display = d.ipayConfigured ? '' : 'none';
   } catch (e) { $('#packs').innerHTML = '<div class="error">' + e.message + '</div>'; }
 }
 // Flutterwave return: after paying on Flutterwave's page the user lands
@@ -771,6 +777,74 @@ $('#pay-payalo-btn').addEventListener('click', async () => {
         }
       } catch (_e) { /* keep polling; the callback may still land */ }
     }, 120000);
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+
+$('#pay-jambo-btn').addEventListener('click', async () => {
+  const msg = $('#jambo-msg'); msg.innerHTML = '';
+  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const phone = $('#mpesa-phone').value.trim();
+  if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
+  msg.innerHTML = '<p class="muted">Opening JamboPay checkout…</p>';
+  try {
+    const d = await api('/api/coins/purchase/jambopay', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    if (d.error && !d.orderId) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
+    if (d.error) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
+    if (!d.checkoutUrl) { msg.innerHTML = '<div class="error">JamboPay did not return a checkout link.</div>'; return; }
+    // JamboPay's checkout opens in a new tab so this page can keep
+    // polling for the payment while the buyer pays there.
+    const win = window.open(d.checkoutUrl, '_blank');
+    msg.innerHTML = '<p class="muted">💳 JamboPay checkout opened' + (win ? '' : ' — if no tab opened, allow pop-ups and try again') + '. Pay with M-Pesa, Airtel or a card there. Waiting for confirmation…</p>';
+    // Poll for up to ~10 minutes; the JamboPay IPN credits the coins
+    // even if the buyer closes this page, so a timeout is not a failure.
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const s = await api('/api/coins/purchase/jambopay/status/' + d.orderId);
+        if (s.paid) {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="success">✅ Payment confirmed! +' + s.packCoins + ' coins. Your balance is now ' + s.coins + ' coins.</div>';
+          loadOverview();
+        } else if (s.status === 'FAILED' || s.status === 'CANCELLED' || s.status === 'EXPIRED') {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="error">Payment failed or was cancelled. Check your M-Pesa balance and try again.</div>';
+        } else if (tries >= 120) {
+          clearInterval(timer);
+          msg.innerHTML = '<p class="muted">Still waiting — if you paid, your coins will appear once JamboPay confirms it. You can leave this page.</p>';
+        }
+      } catch (_e) { /* keep polling; the IPN may still land */ }
+    }, 5000);
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+$('#pay-ipay-btn').addEventListener('click', async () => {
+  const msg = $('#ipay-msg'); msg.innerHTML = '';
+  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const phone = $('#mpesa-phone').value.trim();
+  if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
+  msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
+  try {
+    const d = await api('/api/coins/purchase/ipay', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    if (d.error && !d.orderId) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
+    if (d.error) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
+    msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Waiting for confirmation…</p>';
+    // Poll for up to ~2 minutes; the iPay callback credits the coins
+    // even if the buyer closes this page, so a timeout is not a failure.
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const s = await api('/api/coins/purchase/ipay/status/' + d.orderId);
+        if (s.paid) {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="success">✅ Payment confirmed! +' + s.packCoins + ' coins. Your balance is now ' + s.coins + ' coins.</div>';
+          loadOverview();
+        } else if (tries >= 24) {
+          clearInterval(timer);
+          msg.innerHTML = '<p class="muted">Still waiting — if you paid, your coins will appear once iPay confirms it. You can leave this page.</p>';
+        }
+      } catch (_e) { /* keep polling; the callback may still land */ }
+    }, 5000);
   } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
 });
 
