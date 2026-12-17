@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   status TEXT NOT NULL DEFAULT 'pending',
   mpesa_phone TEXT,
   mpesa_ref TEXT,
+  method TEXT NOT NULL DEFAULT 'mpesa',
+  flw_tx_ref TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 -- Bots catalog — the single source of truth (bots.json was removed).
@@ -231,6 +233,16 @@ if (!hasColumn('minibot_codes', 'pair_request_id')) {
 // the user's own pair site (see publicBot below).
 if (!hasColumn('bots', 'pair_site_url')) {
   db.exec("ALTER TABLE bots ADD COLUMN pair_site_url TEXT NOT NULL DEFAULT ''");
+}
+// Flutterwave payments (added 2026-12-17): which rail an order used, and
+// the tx_ref sent to Flutterwave, so the verify/webhook routes can find
+// the order and check the payment against it. M-Pesa orders keep method
+// 'mpesa' and a NULL flw_tx_ref.
+if (!hasColumn('purchase_orders', 'method')) {
+  db.exec("ALTER TABLE purchase_orders ADD COLUMN method TEXT NOT NULL DEFAULT 'mpesa'");
+}
+if (!hasColumn('purchase_orders', 'flw_tx_ref')) {
+  db.exec('ALTER TABLE purchase_orders ADD COLUMN flw_tx_ref TEXT');
 }
 for (const [col, def] of [
   ['price_coins', "INTEGER NOT NULL DEFAULT 30"],
