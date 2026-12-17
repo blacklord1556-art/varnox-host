@@ -45,6 +45,11 @@ CREATE TABLE IF NOT EXISTS deployments (
   owner_number TEXT,
   auto_read_status INTEGER NOT NULL DEFAULT 0,
   auto_view_status INTEGER NOT NULL DEFAULT 0,
+  welcome_message INTEGER NOT NULL DEFAULT 1,
+  auto_like_status INTEGER NOT NULL DEFAULT 1,
+  auto_recording INTEGER NOT NULL DEFAULT 0,
+  auto_typing INTEGER NOT NULL DEFAULT 0,
+  auto_react INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'Running',
   engine TEXT NOT NULL DEFAULT 'docker',
   container_id TEXT,
@@ -242,6 +247,13 @@ for (const [col, def] of [
   ['duration_days', "INTEGER NOT NULL DEFAULT 30"],
   ['worker_id', "INTEGER"],
   ['worker_name', "TEXT"],
+  // Deploy toggles, like Elite (added 2026-12-17): Welcome Message and Auto
+  // Like Status default ON, the rest OFF.
+  ['welcome_message', "INTEGER NOT NULL DEFAULT 1"],
+  ['auto_like_status', "INTEGER NOT NULL DEFAULT 1"],
+  ['auto_recording', "INTEGER NOT NULL DEFAULT 0"],
+  ['auto_typing', "INTEGER NOT NULL DEFAULT 0"],
+  ['auto_react', "INTEGER NOT NULL DEFAULT 0"],
 ]) {
   if (!hasColumn('deployments', col)) db.exec(`ALTER TABLE deployments ADD COLUMN ${col} ${def}`);
 }
