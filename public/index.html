@@ -289,8 +289,12 @@
     </div>
 
     <div id="page-apps" class="hidden">
-      <h2 style="margin-top:16px">My Apps</h2>
-      <p class="muted">Manage your deployed WhatsApp bots. Each deploy costs 30 coins and lasts 30 days. If a bot logs out on WhatsApp, use <b>Recover</b> on it to pair it again with a fresh session ID — same app, same expiry, no extra coins.</p>
+      <div class="apps-banner">
+        <span class="apps-banner-kicker">My Apps</span>
+        <h2>Deployed Bots</h2>
+        <p>View and manage all your deployed bots.</p>
+      </div>
+      <p class="muted" style="margin-top:10px">Each deploy costs 30 coins and lasts 30 days. If a bot logs out on WhatsApp, use <b>Recover</b> on it to pair it again with a fresh session ID — same app, same expiry, no extra coins.</p>
       <div class="tabs" id="app-tabs">
         <button data-filter="all" class="active">All Apps</button>
         <button data-filter="Running">Running</button>
@@ -298,6 +302,7 @@
         <button data-filter="Expired">Expired</button>
       </div>
       <div id="apps-list"></div>
+      <p class="page-footer">© 2026 Varnox Host. All rights reserved.</p>
     </div>
 
     <div id="page-addbot" class="hidden">
