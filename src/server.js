@@ -46,6 +46,8 @@ function publicDeployment(row) {
     id: row.id, botId: row.bot_id, botName: row.bot_name, appName: row.app_name,
     prefix: row.prefix, ownerNumber: row.owner_number,
     autoReadStatus: !!row.auto_read_status, autoViewStatus: !!row.auto_view_status,
+    welcomeMessage: !!row.welcome_message, autoLikeStatus: !!row.auto_like_status,
+    autoRecording: !!row.auto_recording, autoTyping: !!row.auto_typing, autoReact: !!row.auto_react,
     status: row.status, engine: row.engine,
     workerId: row.worker_id != null ? row.worker_id : null,
     workerName: row.worker_name || (row.worker_id ? null : 'local'),
@@ -60,7 +62,7 @@ function getUserById(id) {
 function loadBot(botId) {
   return getBot(botId);
 }
-const APP_NAME_RE = /^[a-z][a-z0-9-]{2,31}$/;
+const APP_NAME_RE = /^[a-z][a-z0-9-]{2,29}$/;
 
 // --- Health -----------------------------------------------------------------
 app.get('/api/health', (_req, res) => {
@@ -291,11 +293,12 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
 
 // --- Deploy -------------------------------------------------------------------
 app.post('/api/deploy', authMiddleware, async (req, res) => {
-  const { botId, appName, sessionId, prefix, ownerNumber, autoReadStatus, autoViewStatus } = req.body || {};
+  const { botId, appName, sessionId, prefix, ownerNumber, autoReadStatus, autoViewStatus,
+    welcomeMessage, autoLikeStatus, autoRecording, autoTyping, autoReact } = req.body || {};
   const bot = loadBot(botId);
   if (!bot) return res.status(400).json({ error: 'Unknown bot. Pick a bot from the catalog.' });
   if (!appName || !APP_NAME_RE.test(String(appName))) {
-    return res.status(400).json({ error: 'App name must be lowercase, no spaces, 3-32 characters (letters, numbers, dashes), starting with a letter.' });
+    return res.status(400).json({ error: 'App name must be lowercase, no spaces, 3-30 characters (letters, numbers, dashes), starting with a letter.' });
   }
   if (!sessionId || String(sessionId).trim().length < 8) {
     return res.status(400).json({ error: 'Paste a valid session ID.' });
@@ -345,13 +348,20 @@ app.post('/api/deploy', authMiddleware, async (req, res) => {
     session_id: String(sessionId).trim(), prefix: (prefix || '.').slice(0, 3),
     owner_number: ownerNumber ? String(ownerNumber).trim() : null,
     auto_read_status: autoReadStatus ? 1 : 0, auto_view_status: autoViewStatus ? 1 : 0,
+    // Elite defaults: Welcome Message and Auto Like Status ON unless the user turns them off.
+    welcome_message: welcomeMessage === undefined ? 1 : (welcomeMessage ? 1 : 0),
+    auto_like_status: autoLikeStatus === undefined ? 1 : (autoLikeStatus ? 1 : 0),
+    auto_recording: autoRecording ? 1 : 0, auto_typing: autoTyping ? 1 : 0, auto_react: autoReact ? 1 : 0,
   };
   const info = db.prepare(
     `INSERT INTO deployments (user_id, bot_id, bot_name, app_name, session_id, prefix, owner_number,
-      auto_read_status, auto_view_status, status, engine, price_paid_coins, duration_days, expires_at, worker_id, worker_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Deploying', ?, ?, ?, ?, ?, ?)`
+      auto_read_status, auto_view_status, welcome_message, auto_like_status, auto_recording, auto_typing, auto_react,
+      status, engine, price_paid_coins, duration_days, expires_at, worker_id, worker_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Deploying', ?, ?, ?, ?, ?, ?)`
   ).run(dep.user_id, dep.bot_id, dep.bot_name, dep.app_name, dep.session_id, dep.prefix,
-    dep.owner_number, dep.auto_read_status, dep.auto_view_status, effectiveEngine, priceCoins, durationDays, expiresAt,
+    dep.owner_number, dep.auto_read_status, dep.auto_view_status,
+    dep.welcome_message, dep.auto_like_status, dep.auto_recording, dep.auto_typing, dep.auto_react,
+    effectiveEngine, priceCoins, durationDays, expiresAt,
     worker ? worker.id : null, workerName);
   const depId = info.lastInsertRowid;
   // Deduct first, refund on failure — a failed deploy never costs coins.
