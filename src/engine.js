@@ -123,6 +123,11 @@ async function deployDocker(dep, bot) {
     `OWNER_NUMBER=${dep.owner_number || ''}`,
     `AUTO_READ_STATUS=${dep.auto_read_status ? 'true' : 'false'}`,
     `AUTO_VIEW_STATUS=${dep.auto_view_status ? 'true' : 'false'}`,
+    `WELCOME_MESSAGE=${dep.welcome_message ? 'true' : 'false'}`,
+    `AUTO_LIKE_STATUS=${dep.auto_like_status ? 'true' : 'false'}`,
+    `AUTO_RECORDING=${dep.auto_recording ? 'true' : 'false'}`,
+    `AUTO_TYPING=${dep.auto_typing ? 'true' : 'false'}`,
+    `AUTO_REACT=${dep.auto_react ? 'true' : 'false'}`,
     `BOT_NAME=${bot.name}`,
   );
   fs.writeFileSync(path.join(workdir, '.env'), envLines.join('\n') + '\n');
