@@ -599,6 +599,9 @@ async function loadPacks() {
     // Flutterwave button only shows once the backend has its keys.
     const flwCard = $('#flw-card');
     if (flwCard) flwCard.style.display = d.flutterwaveConfigured ? '' : 'none';
+    // Kopo Kopo button only shows once the backend has its keys.
+    const kopoCard = $('#kopo-card');
+    if (kopoCard) kopoCard.style.display = d.kopokopoConfigured ? '' : 'none';
   } catch (e) { $('#packs').innerHTML = '<div class="error">' + e.message + '</div>'; }
 }
 // Flutterwave return: after paying on Flutterwave's page the user lands
@@ -662,6 +665,39 @@ $('#pay-flw-btn').addEventListener('click', async () => {
     const d = await api('/api/coins/purchase/flutterwave', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack }) });
     if (d.link) { window.location.href = d.link; return; }
     msg.innerHTML = '<div class="error">' + (d.error || 'Flutterwave did not return a payment link.') + '</div>';
+  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+$('#pay-kopo-btn').addEventListener('click', async () => {
+  const msg = $('#kopo-msg'); msg.innerHTML = '';
+  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const phone = $('#mpesa-phone').value.trim();
+  if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
+  msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
+  try {
+    const d = await api('/api/coins/purchase/kopokopo', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone, firstName: $('#kopo-first').value.trim(), lastName: $('#kopo-last').value.trim() }) });
+    if (d.error && !d.orderId) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
+    if (d.error) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
+    msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Waiting for confirmation…</p>';
+    // Poll for up to ~2 minutes; the Kopo Kopo callback credits the coins
+    // even if the buyer closes this page, so a timeout is not a failure.
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      try {
+        const s = await api('/api/coins/purchase/kopokopo/status/' + d.orderId);
+        if (s.paid) {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="success">✅ Payment confirmed! +' + s.packCoins + ' coins. Your balance is now ' + s.coins + ' coins.</div>';
+          loadOverview();
+        } else if (s.status === 'Failed') {
+          clearInterval(timer);
+          msg.innerHTML = '<div class="error">Payment failed. Check your M-Pesa balance and try again.</div>';
+        } else if (tries >= 24) {
+          clearInterval(timer);
+          msg.innerHTML = '<p class="muted">Still waiting — if you paid, your coins will appear once Kopo Kopo confirms it. You can leave this page.</p>';
+        }
+      } catch (_e) { /* keep polling; the callback may still land */ }
+    }, 5000);
   } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
 });
 
