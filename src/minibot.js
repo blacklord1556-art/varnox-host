@@ -62,7 +62,9 @@ function friendlyPairError(e) {
 function spawnEngine() {
   if (child && child.exitCode === null) return;
   try {
-    const logStream = fs.createWriteStream(path.resolve(__dirname, '..', 'logs', 'minibot-xultra.log'), { flags: 'a' });
+    // One shared fd for the child's stdout+stderr (a WriteStream object is
+    // rejected by spawn's stdio validation; a raw fd is not).
+    const logFd = fs.openSync(path.resolve(__dirname, '..', 'logs', 'minibot-xultra.log'), 'a');
     child = spawn('node', ['index.js'], {
       cwd: XULTRA_DIR,
       env: {
@@ -72,8 +74,9 @@ function spawnEngine() {
         // InstaBox intercepts TLS, like the bot containers (see engine.js).
         NODE_TLS_REJECT_UNAUTHORIZED: '0',
       },
-      stdio: ['ignore', logStream, logStream],
+      stdio: ['ignore', logFd, logFd],
     });
+    fs.closeSync(logFd); // the child keeps its own copy of the fd
   } catch (e) {
     console.error('[minibot] X Ultra spawn failed:', e.message);
     return;
