@@ -216,6 +216,11 @@ if (!hasColumn('minibot_codes', 'phone')) {
 if (!hasColumn('minibot_codes', 'status')) {
   db.exec("ALTER TABLE minibot_codes ADD COLUMN status TEXT NOT NULL DEFAULT 'waiting'");
 }
+// MiniBot now runs on the Varnox X Ultra engine (added 2026-12-17): the
+// engine's pair-request id for this MiniBot, used to poll its status.
+if (!hasColumn('minibot_codes', 'pair_request_id')) {
+  db.exec("ALTER TABLE minibot_codes ADD COLUMN pair_request_id TEXT NOT NULL DEFAULT ''");
+}
 // bot's session ID. Set by the admin in Admin → Bots; empty means no
 // pairing button for that bot, except TALKLESS bots, which default to
 // the user's own pair site (see publicBot below).
