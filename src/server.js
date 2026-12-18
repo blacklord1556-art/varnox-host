@@ -250,10 +250,28 @@ app.get('/api/coins/packs', (_req, res) => {
   res.json({ packs: getCoinPacks(true), mpesaConfigured: mpesaConfigured(), flutterwaveConfigured: flutterwaveConfigured(), kopokopoConfigured: kopokopoConfigured(), intasendConfigured: intasendConfigured(), payaloConfigured: payaloConfigured(), jambopayConfigured: jambopayConfigured(), ipayConfigured: ipayConfigured() });
 });
 
+// Custom top-up: any amount from KSh 5. Coins at the old pack rate —
+// 30 coins per KSh 50 (0.6 coins per KSh), so a deploy still costs KSh 50.
+// Fixed packs still work if a client sends packCoins.
+const COINS_PER_KSH = 30 / 50;
+function resolveTopUp(body) {
+  const raw = (body || {}).amountKsh;
+  if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+    const amount = Number(raw);
+    if (!Number.isInteger(amount) || amount < 5 || amount > 100000) {
+      return { error: 'Enter an amount from KSh 5 to KSh 100,000.' };
+    }
+    return { coins: Math.floor(amount * COINS_PER_KSH), priceKsh: amount, label: 'Custom top-up' };
+  }
+  const pack = getCoinPackByCoins(Number((body || {}).packCoins));
+  if (!pack) return { error: 'Unknown coin pack.' };
+  return pack;
+}
+
 app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
   const { packCoins, phone } = req.body || {};
-  const pack = getCoinPackByCoins(Number(packCoins));
-  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const pack = resolveTopUp(req.body || {});
+  if (pack.error) return res.status(400).json({ error: pack.error });
   if (!phone || !/^(\+?254|0)7\d{8}$/.test(String(phone).trim())) {
     return res.status(400).json({ error: 'Enter a valid M-Pesa number, e.g. 07XXXXXXXX.' });
   }
@@ -303,8 +321,8 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
 // strength of the redirect alone.
 app.post('/api/coins/purchase/flutterwave', authMiddleware, async (req, res) => {
   const { packCoins } = req.body || {};
-  const pack = getCoinPackByCoins(Number(packCoins));
-  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const pack = resolveTopUp(req.body || {});
+  if (pack.error) return res.status(400).json({ error: pack.error });
   const info = db.prepare(
     "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method) VALUES (?, ?, ?, 'pending', 'flutterwave')"
   ).run(req.user.id, pack.coins, pack.priceKsh);
@@ -394,8 +412,8 @@ app.post('/api/coins/flutterwave/webhook', async (req, res) => {
 // the status route while the buyer waits.
 app.post('/api/coins/purchase/kopokopo', authMiddleware, async (req, res) => {
   const { packCoins, phone, firstName, lastName } = req.body || {};
-  const pack = getCoinPackByCoins(Number(packCoins));
-  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const pack = resolveTopUp(req.body || {});
+  if (pack.error) return res.status(400).json({ error: pack.error });
   if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
   const nameBase = (req.user.username || req.user.email.split('@')[0] || 'Varnox').replace(/[^A-Za-z ]/g, ' ').trim();
   const nameParts = nameBase.split(/\s+/).filter(Boolean);
@@ -497,8 +515,8 @@ app.post('/api/coins/kopokopo/callback', async (req, res) => {
 // the frontend polls the status route below while the buyer waits.
 app.post('/api/coins/purchase/intasend', authMiddleware, async (req, res) => {
   const { packCoins, phone } = req.body || {};
-  const pack = getCoinPackByCoins(Number(packCoins));
-  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const pack = resolveTopUp(req.body || {});
+  if (pack.error) return res.status(400).json({ error: pack.error });
   if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
   const info = db.prepare(
     "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'intasend', ?)"
@@ -608,8 +626,8 @@ app.post('/api/coins/intasend/webhook', async (req, res) => {
 // that is Payalo's polling rule).
 app.post('/api/coins/purchase/payalo', authMiddleware, async (req, res) => {
   const { packCoins, phone } = req.body || {};
-  const pack = getCoinPackByCoins(Number(packCoins));
-  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const pack = resolveTopUp(req.body || {});
+  if (pack.error) return res.status(400).json({ error: pack.error });
   if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
   const nameBase = (req.user.username || req.user.email.split('@')[0] || 'Varnox').replace(/[^A-Za-z ]/g, ' ').trim();
   const nameParts = nameBase.split(/\s+/).filter(Boolean);
@@ -725,8 +743,8 @@ app.post('/api/coins/payalo/callback', async (req, res) => {
 // status route below while the buyer pays.
 app.post('/api/coins/purchase/jambopay', authMiddleware, async (req, res) => {
   const { packCoins, phone } = req.body || {};
-  const pack = getCoinPackByCoins(Number(packCoins));
-  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const pack = resolveTopUp(req.body || {});
+  if (pack.error) return res.status(400).json({ error: pack.error });
   if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
   const info = db.prepare(
     "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'jambopay', ?)"
@@ -831,8 +849,8 @@ app.post('/api/coins/jambopay/ipn', async (req, res) => {
 // the status route below while the buyer waits.
 app.post('/api/coins/purchase/ipay', authMiddleware, async (req, res) => {
   const { packCoins, phone } = req.body || {};
-  const pack = getCoinPackByCoins(Number(packCoins));
-  if (!pack) return res.status(400).json({ error: 'Unknown coin pack.' });
+  const pack = resolveTopUp(req.body || {});
+  if (pack.error) return res.status(400).json({ error: pack.error });
   if (!phone || !String(phone).trim()) return res.status(400).json({ error: 'Enter your M-Pesa number first.' });
   const info = db.prepare(
     "INSERT INTO purchase_orders (user_id, pack_coins, amount_ksh, status, method, mpesa_phone) VALUES (?, ?, ?, 'pending', 'ipay', ?)"
