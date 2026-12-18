@@ -30,6 +30,17 @@ function refreshTopupPreview() {
   const bots = Math.floor(coins / 30);
   el.textContent = 'You get ' + coins + ' coins' + (bots > 0 ? ' · Deploy ' + bots + (bots === 1 ? ' bot' : ' bots') + ' for 30 days' : '');
 }
+// Fresh balance from the server — the purchase page never re-read it, so it
+// showed the number from when the dashboard last loaded.
+async function refreshBalance() {
+  try {
+    const me = await api('/api/me');
+    const b = $('#purchase-balance'); if (b) b.textContent = me.user.coins;
+    const c = $('#coin-balance'); if (c) c.textContent = me.user.coins;
+    const s = $('#stat-coins'); if (s) s.textContent = me.user.coins;
+    return me.user.coins;
+  } catch (_e) { return null; }
+}
 let logsTimer = null;
 let oauthConfigured = { google: false, github: false };
 let pendingOAuthToken = null; // from ?oauth_pending= after an OAuth callback
@@ -608,6 +619,7 @@ async function loadPacks() {
   try {
     const d = await api('/api/coins/packs');
     refreshTopupPreview();
+    refreshBalance();
     // Flutterwave button only shows once the backend has its keys.
     const flwCard = $('#flw-card');
     if (flwCard) flwCard.style.display = d.flutterwaveConfigured ? '' : 'none';
@@ -669,6 +681,19 @@ $('#pay-btn').addEventListener('click', async () => {
   try {
     const d = await api('/api/coins/purchase', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone: $('#mpesa-phone').value.trim() }) });
     msg.innerHTML = '<div class="success">Order #' + d.orderId + ' saved as pending. ' + (d.mpesa && d.mpesa.message ? d.mpesa.message : '') + '</div>';
+    // The coins land when Safaricom's confirmation arrives (a few seconds).
+    // Watch the balance and show the confirmation live — no refresh needed.
+    const beforeCoins = await refreshBalance();
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries++;
+      const now = await refreshBalance();
+      if (now !== null && now !== beforeCoins) {
+        clearInterval(timer);
+        msg.innerHTML = '<div class="success">✅ Payment confirmed! +' + (now - beforeCoins) + ' coins. Your balance is now ' + now + ' coins.</div>';
+        loadOverview();
+      } else if (tries >= 24) { clearInterval(timer); }
+    }, 5000);
   } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
 });
 $('#pay-flw-btn').addEventListener('click', async () => {
