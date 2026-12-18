@@ -13,7 +13,7 @@ const { signToken, authMiddleware, requireAdmin, isGmail, syncAdminRole } = requ
 const engine = require('./engine');
 const workers = require('./workers');
 const minibot = require('./minibot');
-const { initiateStkPush, mpesaConfigured } = require('./mpesa');
+const { initiateStkPush, mpesaConfigured, queryStkPush } = require('./mpesa');
 const { flutterwaveConfigured, flutterwaveSecretHash, makeTxRef, createPayment, verifyTransaction } = require('./flutterwave');
 const { kopokopoConfigured, initiateStkPush: initiateKopoStkPush, getPaymentRequest } = require('./kopokopo');
 const { intasendConfigured, intasendWebhookChallenge, initiateStkPush: initiateIntaStkPush, getInvoice } = require('./intasend');
@@ -332,6 +332,68 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
     console.log('[MPESA] CALLBACK ERROR ' + (e && e.message ? e.message : e));
     res.json({ ResultCode: 0, ResultDesc: 'Accepted with errors' });
   }
+});
+
+// "Payment went through but coins didn't come" — the user pastes their
+// M-Pesa confirmation SMS. We pull the receipt code (e.g. QK7X8Y9ZAB) and
+// the amount out of it, then:
+//   1. already credited? (the receipt code sits on a paid order) -> say so.
+//   2. a pending order for this user for that amount? -> ask Safaricom
+//      (STK Push Query on the stored CheckoutRequestID); ResultCode 0
+//      means it really paid, so credit it now.
+//   3. otherwise -> save a report for the admin to check by hand.
+app.post('/api/coins/mpesa/report', authMiddleware, async (req, res) => {
+  const text = String((req.body && req.body.message) || '').trim();
+  if (!text) return res.status(400).json({ error: 'Paste your M-Pesa message first.' });
+  const codeMatch = text.match(/\b[A-Z0-9]{10}\b/);
+  const amountMatch = text.match(/KSh\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const code = codeMatch ? codeMatch[0] : null;
+  const amountKsh = amountMatch ? Math.round(parseFloat(amountMatch[1].replace(/,/g, ''))) : null;
+  if (!code || !amountKsh || amountKsh < 1) {
+    return res.status(400).json({ error: 'That does not look like an M-Pesa message — it should start with a code like QK7X8Y9ZAB and show the amount (KSh …). Paste the full message from your phone.' });
+  }
+  // Already credited? The callback stores the receipt code on the order.
+  const credited = db.prepare("SELECT * FROM purchase_orders WHERE mpesa_ref = ? AND status = 'paid'").get(code);
+  if (credited) {
+    return res.json({ status: 'already_credited', orderId: credited.id, coins: credited.pack_coins, own: credited.user_id === req.user.id });
+  }
+  // Duplicate report for the same code?
+  const dup = db.prepare("SELECT id FROM payment_reports WHERE user_id = ? AND mpesa_code = ? AND status = 'pending'").get(req.user.id, code);
+  if (dup) return res.json({ status: 'reported', reportId: dup.id, note: 'Already sent — the admin is checking it.' });
+  // A pending order for this user for the same amount?
+  const order = db.prepare("SELECT * FROM purchase_orders WHERE user_id = ? AND method = 'mpesa' AND status = 'pending' AND amount_ksh = ? AND mpesa_checkout_id IS NOT NULL ORDER BY id DESC LIMIT 1").get(req.user.id, amountKsh);
+  if (order) {
+    let q;
+    try {
+      q = await queryStkPush(order.mpesa_checkout_id);
+    } catch (e) {
+      db.prepare('INSERT INTO payment_reports (user_id, message, mpesa_code, amount_ksh, status, admin_note) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(req.user.id, text, code, amountKsh, 'pending', 'Auto-check failed: ' + e.message);
+      console.log('[MPESA] REPORT query-failed order=' + order.id + ' code=' + code);
+      return res.json({ status: 'reported', note: 'Could not verify automatically — sent to the admin.' });
+    }
+    if (String(q.ResultCode) === '0') {
+      db.transaction(() => {
+        db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?").run(code, order.id);
+        db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
+      })();
+      const balance = db.prepare('SELECT coins FROM users WHERE id = ?').get(order.user_id).coins;
+      console.log('[MPESA] REPORT CREDITED order=' + order.id + ' code=' + code + ' coins=' + order.pack_coins);
+      return res.json({ status: 'credited', orderId: order.id, coins: order.pack_coins, balance });
+    }
+    // Safaricom says it did not go through — keep the report so the admin
+    // can double-check the code in the M-Pesa Business portal.
+    const note = 'Auto-check: Safaricom says "' + (q.ResultDesc || '') + '" (ResultCode ' + q.ResultCode + ')';
+    const info = db.prepare('INSERT INTO payment_reports (user_id, message, mpesa_code, amount_ksh, status, admin_note) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(req.user.id, text, code, amountKsh, 'pending', note);
+    console.log('[MPESA] REPORT not-paid order=' + order.id + ' code=' + code + ' result=' + q.ResultCode);
+    return res.json({ status: 'not_paid', resultCode: String(q.ResultCode), resultDesc: q.ResultDesc || '', reportId: info.lastInsertRowid });
+  }
+  // No matching pending order — the admin checks it by hand.
+  const info = db.prepare('INSERT INTO payment_reports (user_id, message, mpesa_code, amount_ksh, status, admin_note) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(req.user.id, text, code, amountKsh, 'pending', 'No pending order for this amount found.');
+  console.log('[MPESA] REPORT no-order code=' + code + ' amount=' + amountKsh);
+  return res.json({ status: 'reported', reportId: info.lastInsertRowid });
 });
 
 // --- Flutterwave (M-Pesa / card, no Till needed) ---------------------------
