@@ -235,3 +235,7 @@ label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
 .apps-banner p{font-size:13px;color:#d1fae5;margin:0}
 .apps-empty{border:1px dashed #334155;background:#0a1118}
 .page-footer{text-align:center;color:var(--muted);font-size:12px;margin:32px 0 8px}
+
+/* Loading spinner — shown while a payment is in flight (pay button hides). */
+.spinner{width:28px;height:28px;margin:0 auto;border:3px solid #1e293b;border-top-color:#10b981;border-radius:50%;animation:spin 0.8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
