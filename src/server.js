@@ -280,6 +280,9 @@ app.post('/api/coins/purchase', authMiddleware, async (req, res) => {
   ).run(req.user.id, pack.coins, pack.priceKsh, String(phone).trim());
   try {
     const result = await initiateStkPush({ orderId: info.lastInsertRowid, phone: String(phone).trim(), amountKsh: pack.priceKsh });
+    if (result && result.checkoutRequestId) {
+      db.prepare('UPDATE purchase_orders SET mpesa_checkout_id = ? WHERE id = ?').run(result.checkoutRequestId, info.lastInsertRowid);
+    }
     res.status(201).json({ orderId: info.lastInsertRowid, pack, status: 'pending', mpesa: result });
   } catch (e) {
     res.status(501).json({
@@ -295,12 +298,20 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
   try {
     const stk = req.body && req.body.Body && req.body.Body.stkCallback;
     if (!stk) return res.json({ ResultCode: 0, ResultDesc: 'Ignored: not an STK callback' });
+    // Safaricom's STK callback does NOT echo the AccountReference back
+    // (it arrives empty), so match the order by the CheckoutRequestID
+    // stored when the push was sent. Fall back to the reference.
+    const checkoutId = String(stk.CheckoutRequestID || '');
+    let order = checkoutId ? db.prepare('SELECT * FROM purchase_orders WHERE mpesa_checkout_id = ?').get(checkoutId) : null;
     const ref = String(stk.AccountReference || '');
-    const orderId = Number(ref.replace(/[^0-9]/g, ''));
-    console.log('[MPESA] CALLBACK result=' + stk.ResultCode + ' ref=' + ref + ' order=' + orderId + ' checkout=' + (stk.CheckoutRequestID || '') + ' merchant=' + (stk.MerchantRequestID || ''));
-    if (stk.ResultCode === 0 && orderId) {
-      const order = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(orderId);
-      if (order && order.status !== 'paid') {
+    if (!order) {
+      const refId = Number(ref.replace(/[^0-9]/g, ''));
+      if (refId) order = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(refId);
+    }
+    const orderId = order ? order.id : 0;
+    console.log('[MPESA] CALLBACK result=' + stk.ResultCode + ' ref=' + ref + ' order=' + orderId + ' checkout=' + checkoutId + ' merchant=' + (stk.MerchantRequestID || ''));
+    if (stk.ResultCode === 0 && order) {
+      if (order.status !== 'paid') {
         db.transaction(() => {
           db.prepare("UPDATE purchase_orders SET status = 'paid', mpesa_ref = ? WHERE id = ?")
             .run(String((stk.CallbackMetadata && stk.CallbackMetadata.Item || []).find((i) => i.Name === 'MpesaReceiptNumber')?.Value || ''), orderId);
@@ -308,11 +319,13 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
         })();
         console.log('[MPESA] CALLBACK CREDITED order=' + orderId + ' coins=' + order.pack_coins + ' user=' + order.user_id);
       } else {
-        console.log('[MPESA] CALLBACK SKIP order=' + orderId + ' status=' + (order ? order.status : 'not-found'));
+        console.log('[MPESA] CALLBACK SKIP order=' + orderId + ' status=' + order.status);
       }
-    } else if (orderId) {
+    } else if (order) {
       db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(orderId);
       console.log('[MPESA] CALLBACK FAILED order=' + orderId + ' result=' + stk.ResultCode);
+    } else {
+      console.log('[MPESA] CALLBACK NO-ORDER checkout=' + checkoutId + ' ref=' + ref);
     }
     res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
   } catch (e) {
