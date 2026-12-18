@@ -353,8 +353,19 @@
         <input id="mpesa-phone" placeholder="07XXXXXXXX">
         <div style="height:12px"></div>
         <button class="btn btn-green btn-block" id="pay-btn">Pay Now</button>
+        <div id="pay-loading" class="hidden" style="text-align:center;padding:14px 0 4px">
+          <div class="spinner"></div>
+          <p class="muted" style="font-size:13px;margin-top:10px">Sending STK Push… check your phone and enter your M-Pesa PIN.</p>
+        </div>
         <p class="muted" style="font-size:12px;margin-top:10px">You will receive an STK Push on your phone. Enter your M-Pesa PIN to complete the payment.</p>
         <div id="pay-msg"></div>
+      </div>
+      <div class="card"><label>Payment went through but coins didn't come?</label>
+        <p class="muted" style="font-size:12px">Paste the M-Pesa confirmation message from your phone (the SMS that starts with a code like QK7X8Y9ZAB). We check it with Safaricom and add your coins.</p>
+        <textarea id="mpesa-report-text" rows="3" placeholder="e.g. QK7X8Y9ZAB Confirmed. KSh 5.00 paid to VARNOX HOST..."></textarea>
+        <div style="height:12px"></div>
+        <button class="btn btn-block" id="mpesa-report-btn">Check my payment</button>
+        <div id="mpesa-report-out"></div>
       </div>
       <div class="card" id="flw-card" style="display:none"><label>Pay with Flutterwave</label>
         <p class="muted" style="font-size:12px">Pay with M-Pesa or a card on Flutterwave's secure page — no Till needed.</p>
@@ -415,6 +426,7 @@
         <button data-atab="users">Users &amp; Coins</button>
         <button data-atab="packs">Top-Up Prices</button>
         <button data-atab="codes">Redeem Codes</button>
+        <button data-atab="reports">Payment Reports</button>
         <button data-atab="deployments">Deployments</button>
         <button data-atab="workers">Workers</button>
       </div>
@@ -495,6 +507,12 @@
             <div id="admin-code-msg"></div>
           </form></div>
         <div id="admin-code-list"></div>
+      </div>
+
+      <div id="atab-reports" class="hidden">
+        <p class="muted" style="font-size:12px">Users paste their M-Pesa message here when a payment went through but the coins didn't land. The site checks it with Safaricom first — only the ones it can't match automatically appear below. Credit adds the coins for the amount in the message (KSh 50 = 30 coins).</p>
+        <div id="admin-reports-list"></div>
+        <div id="admin-reports-msg"></div>
       </div>
 
       <div id="atab-deployments" class="hidden">
