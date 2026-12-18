@@ -65,7 +65,7 @@
     <p class="muted">One deploy costs 30 coins and lasts 30 days — claim +2 free every day</p>
     <div class="grid3">
       <div class="card popular-card"><span class="popular-badge">Most Popular</span><h3>Starter</h3><p class="muted">Perfect to get started</p><div class="price">30 coins <small>/ 30 days</small></div><p class="muted">1 WhatsApp bot deployment<br>30-day hosting per deploy<br>Real-time build logs<br>Auto-renew protection<br>Priority support</p><div style="height:12px"></div><button class="btn btn-green btn-block" data-nav="login">Get started</button></div>
-      <div class="card"><h3>Coin Packs</h3><div class="price" id="landing-pack-price">KSh 50 <small>for 30 coins</small></div><p class="muted" id="landing-pack-list">100 coins — KSh 150 (Popular)<br>200 coins — KSh 300<br>500 coins — KSh 700<br>Pay with M-Pesa.</p></div>
+      <div class="card"><h3>Top Up</h3><div class="price" id="landing-pack-price">From KSh 5</div><p class="muted" id="landing-pack-list">Any amount — KSh 50 = 30 coins.<br>Deploy 1 bot for 30 days.<br>Pay with M-Pesa.</p></div>
       <div class="card"><h3>Free Daily Coins</h3><div class="price">+2 <small>every day</small></div><p class="muted">New users start with 3 coins.<br>Claim +2 free every 24 hours.<br>Redeem codes for bonus coins.</p></div>
     </div>
   </div>
@@ -344,7 +344,11 @@
     <div id="page-purchase" class="hidden">
       <h2 style="margin-top:16px">Purchase Coins</h2>
       <p class="muted">Buy coins to deploy and renew your WhatsApp bots. Balance: <b id="purchase-balance" style="color:#fff">0</b> coins. Deploy cost: 30 coins / 30 days.</p>
-      <div id="packs"></div>
+      <div class="card"><label>Amount (KSh)</label>
+        <input id="topup-amount" type="number" min="5" max="100000" step="1" value="50" placeholder="e.g. 50">
+        <p class="muted" style="font-size:13px;margin-top:8px" id="topup-preview">You get 30 coins · Deploy 1 bot for 30 days</p>
+        <p class="muted" style="font-size:12px">Top up any amount from KSh 5. KSh 50 = 30 coins.</p>
+      </div>
       <div class="card"><label>M-Pesa Number</label>
         <input id="mpesa-phone" placeholder="07XXXXXXXX">
         <div style="height:12px"></div>
