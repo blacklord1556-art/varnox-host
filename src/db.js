@@ -18,6 +18,20 @@ CREATE TABLE IF NOT EXISTS users (
   last_claim_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Payment reports — a user pastes their M-Pesa confirmation message when
+-- a payment went through but the coins did not land. The report flow
+-- verifies it with Safaricom first; only the ones it cannot match
+-- automatically stay here for the admin to check.
+CREATE TABLE IF NOT EXISTS payment_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  message TEXT NOT NULL,
+  mpesa_code TEXT,
+  amount_ksh INTEGER,
+  status TEXT NOT NULL DEFAULT 'pending',
+  admin_note TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS redeem_codes (
   code TEXT PRIMARY KEY,
   coins INTEGER NOT NULL,
