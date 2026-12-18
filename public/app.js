@@ -674,12 +674,25 @@ async function loadLandingPacks() {
 const topupInput = $('#topup-amount');
 if (topupInput) topupInput.addEventListener('input', refreshTopupPreview);
 refreshTopupPreview();
+// One tap only: while a payment is in flight the Pay Now button hides and
+// only a loading spinner shows, so a double tap cannot send two STK pushes
+// to the same phone (the second one fails at Safaricom with 4999).
+let mpesaPaying = false;
+function setMpesaPayBusy(busy) {
+  mpesaPaying = busy;
+  const btn = $('#pay-btn'); if (btn) btn.classList.toggle('hidden', busy);
+  const ld = $('#pay-loading'); if (ld) ld.classList.toggle('hidden', !busy);
+}
 $('#pay-btn').addEventListener('click', async () => {
+  if (mpesaPaying) return;
   const msg = $('#pay-msg'); msg.innerHTML = '';
   const amount = topupAmount();
   if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
+  const phone = $('#mpesa-phone').value.trim();
+  if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
+  setMpesaPayBusy(true);
   try {
-    const d = await api('/api/coins/purchase', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone: $('#mpesa-phone').value.trim() }) });
+    const d = await api('/api/coins/purchase', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone }) });
     msg.innerHTML = '<div class="success">Order #' + d.orderId + ' saved as pending. ' + (d.mpesa && d.mpesa.message ? d.mpesa.message : '') + '</div>';
     // The coins land when Safaricom's confirmation arrives (a few seconds).
     // Watch the balance and show the confirmation live — no refresh needed.
@@ -690,11 +703,41 @@ $('#pay-btn').addEventListener('click', async () => {
       const now = await refreshBalance();
       if (now !== null && now !== beforeCoins) {
         clearInterval(timer);
+        setMpesaPayBusy(false);
         msg.innerHTML = '<div class="success">✅ Payment confirmed! +' + (now - beforeCoins) + ' coins. Your balance is now ' + now + ' coins.</div>';
         loadOverview();
-      } else if (tries >= 24) { clearInterval(timer); }
+      } else if (tries >= 24) {
+        clearInterval(timer);
+        setMpesaPayBusy(false);
+        msg.innerHTML = '<p class="muted">Still waiting — if you paid and the coins don\'t appear in a minute, paste your M-Pesa message in the box below and we will check it with Safaricom.</p>';
+      }
     }, 5000);
-  } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+  } catch (e) { setMpesaPayBusy(false); msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
+});
+
+// "Payment went through but coins didn't come" — paste the M-Pesa SMS and
+// the site checks it with Safaricom; if it really paid, the coins land now.
+$('#mpesa-report-btn').addEventListener('click', async () => {
+  const out = $('#mpesa-report-out'); out.innerHTML = '';
+  const text = $('#mpesa-report-text').value.trim();
+  if (!text) { out.innerHTML = '<div class="error">Paste your M-Pesa message first.</div>'; return; }
+  const btn = $('#mpesa-report-btn'); btn.disabled = true;
+  out.innerHTML = '<p class="muted">Checking with Safaricom…</p>';
+  try {
+    const d = await api('/api/coins/mpesa/report', { method: 'POST', body: JSON.stringify({ message: text }) });
+    if (d.status === 'credited') {
+      out.innerHTML = '<div class="success">✅ Payment confirmed! +' + d.coins + ' coins added. Your balance is now ' + d.balance + ' coins.</div>';
+      refreshBalance(); loadOverview();
+    } else if (d.status === 'already_credited') {
+      out.innerHTML = '<div class="success">This payment was already credited (' + d.coins + ' coins, order #' + d.orderId + '). Your balance is up to date.</div>';
+      refreshBalance();
+    } else if (d.status === 'not_paid') {
+      out.innerHTML = '<div class="error">Safaricom says this payment did not go through: ' + (d.resultDesc || '') + ' Check your M-Pesa balance — if money left your account, the admin has your message and will check it.</div>';
+    } else {
+      out.innerHTML = '<p class="muted">We could not match this payment automatically — it has been sent to the admin to check. Your coins will be added once it is verified.</p>';
+    }
+  } catch (e) { out.innerHTML = '<div class="error">' + e.message + '</div>'; }
+  btn.disabled = false;
 });
 $('#pay-flw-btn').addEventListener('click', async () => {
   const msg = $('#flw-msg'); msg.innerHTML = '';
@@ -968,7 +1011,7 @@ let adminTab = 'bots';
 function adminApi(path, opts = {}) { return api('/api/admin' + path, opts); }
 function showAdminTab(tab) {
   adminTab = tab;
-  ['bots', 'users', 'packs', 'codes', 'deployments', 'workers'].forEach((t) => {
+  ['bots', 'users', 'packs', 'codes', 'reports', 'deployments', 'workers'].forEach((t) => {
     $('#atab-' + t).classList.toggle('hidden', t !== tab);
   });
   $$('#admin-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.atab === tab));
@@ -976,6 +1019,7 @@ function showAdminTab(tab) {
   if (tab === 'users') { loadAdminUsers(); loadAdminTxns(); }
   if (tab === 'packs') loadAdminPacks();
   if (tab === 'codes') loadAdminCodes();
+  if (tab === 'reports') loadAdminReports();
   if (tab === 'deployments') loadAdminDeployments();
   if (tab === 'workers') loadAdminWorkers();
 }
@@ -1126,6 +1170,36 @@ async function loadAdminTxns() {
       `<div class="bot" style="padding:10px 14px"><b>${t.amount > 0 ? '+' : ''}${t.amount} coins</b> → ${t.user_email} <span class="muted">by ${t.admin_email} · ${t.reason} · ${new Date(t.created_at).toLocaleString()}</span></div>`).join('');
   } catch (e) { $('#admin-txns').innerHTML = '<div class="error">' + e.message + '</div>'; }
 }
+
+// Payment reports — users paste an M-Pesa message when a payment went
+// through but the coins didn't land. The admin credits or rejects them.
+async function loadAdminReports() {
+  const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  try {
+    const d = await adminApi('/coins/payment-reports');
+    $('#admin-reports-list').innerHTML = d.reports.map((r) => {
+      const coins = r.amountKsh != null ? Math.floor(r.amountKsh * 0.6) : null;
+      return `<div class="bot"><h3>${esc(r.mpesaCode || 'No code')} · KSh ${r.amountKsh != null ? r.amountKsh : '?'}${coins != null ? ' → ' + coins + ' coins' : ''} · ${r.status}</h3>
+      <div class="ver">${esc(r.userEmail)}${r.userName ? ' (' + esc(r.userName) + ')' : ''} · ${new Date(r.createdAt).toLocaleString()}</div>
+      <p class="muted" style="font-size:12px;white-space:pre-wrap">${esc(r.message)}</p>
+      ${r.adminNote ? '<p class="muted" style="font-size:12px">Note: ' + esc(r.adminNote) + '</p>' : ''}
+      ${r.status === 'pending' ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button class="btn btn-green" onclick="creditReport(${r.id})">Credit${coins != null ? ' ' + coins + ' coins' : ''}</button>
+        <button class="btn btn-red" onclick="rejectReport(${r.id})">Reject</button>
+      </div>` : ''}
+      </div>`;
+    }).join('') || '<p class="muted">No payment reports.</p>';
+  } catch (e) { $('#admin-reports-list').innerHTML = '<div class="error">' + e.message + '</div>'; }
+}
+window.creditReport = async function (id) {
+  try { const d = await adminApi('/coins/payment-reports/' + id + '/credit', { method: 'POST' }); $('#admin-reports-msg').innerHTML = '<div class="success">Credited ' + d.coins + ' coins.</div>'; loadAdminReports(); }
+  catch (e) { $('#admin-reports-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
+window.rejectReport = async function (id) {
+  if (!confirm('Reject this payment report?')) return;
+  try { await adminApi('/coins/payment-reports/' + id + '/reject', { method: 'POST', body: JSON.stringify({}) }); loadAdminReports(); }
+  catch (e) { $('#admin-reports-msg').innerHTML = '<div class="error">' + e.message + '</div>'; }
+};
 
 async function loadAdminCodes() {
   try {
