@@ -297,6 +297,7 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
     if (!stk) return res.json({ ResultCode: 0, ResultDesc: 'Ignored: not an STK callback' });
     const ref = String(stk.AccountReference || '');
     const orderId = Number(ref.replace(/[^0-9]/g, ''));
+    console.log('[MPESA] CALLBACK result=' + stk.ResultCode + ' ref=' + ref + ' order=' + orderId + ' checkout=' + (stk.CheckoutRequestID || '') + ' merchant=' + (stk.MerchantRequestID || ''));
     if (stk.ResultCode === 0 && orderId) {
       const order = db.prepare('SELECT * FROM purchase_orders WHERE id = ?').get(orderId);
       if (order && order.status !== 'paid') {
@@ -305,12 +306,17 @@ app.post('/api/coins/mpesa/callback', (req, res) => {
             .run(String((stk.CallbackMetadata && stk.CallbackMetadata.Item || []).find((i) => i.Name === 'MpesaReceiptNumber')?.Value || ''), orderId);
           db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(order.pack_coins, order.user_id);
         })();
+        console.log('[MPESA] CALLBACK CREDITED order=' + orderId + ' coins=' + order.pack_coins + ' user=' + order.user_id);
+      } else {
+        console.log('[MPESA] CALLBACK SKIP order=' + orderId + ' status=' + (order ? order.status : 'not-found'));
       }
     } else if (orderId) {
       db.prepare("UPDATE purchase_orders SET status = 'failed' WHERE id = ?").run(orderId);
+      console.log('[MPESA] CALLBACK FAILED order=' + orderId + ' result=' + stk.ResultCode);
     }
     res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
-  } catch (_e) {
+  } catch (e) {
+    console.log('[MPESA] CALLBACK ERROR ' + (e && e.message ? e.message : e));
     res.json({ ResultCode: 0, ResultDesc: 'Accepted with errors' });
   }
 });
