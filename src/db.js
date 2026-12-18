@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
   status TEXT NOT NULL DEFAULT 'pending',
   mpesa_phone TEXT,
   mpesa_ref TEXT,
+  mpesa_checkout_id TEXT,
   method TEXT NOT NULL DEFAULT 'mpesa',
   flw_tx_ref TEXT,
   kopo_ref TEXT,
@@ -275,6 +276,13 @@ if (!hasColumn('purchase_orders', 'jambo_ref')) {
 }
 if (!hasColumn('purchase_orders', 'ipay_ref')) {
   db.exec('ALTER TABLE purchase_orders ADD COLUMN ipay_ref TEXT');
+}
+// M-Pesa (Daraja) STK Push (added 2026-12-18): the CheckoutRequestID
+// returned by the push, so the callback can find the order. Safaricom's
+// callback does NOT echo the AccountReference back (it arrives empty),
+// so matching by reference alone never credits a payment.
+if (!hasColumn('purchase_orders', 'mpesa_checkout_id')) {
+  db.exec('ALTER TABLE purchase_orders ADD COLUMN mpesa_checkout_id TEXT');
 }
 for (const [col, def] of [
   ['price_coins', "INTEGER NOT NULL DEFAULT 30"],
