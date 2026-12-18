@@ -13,7 +13,23 @@ let user = null;
 let bots = [];
 let apps = [];
 let appFilter = 'all';
-let selectedPack = null;
+// Custom top-up: any amount from KSh 5. Same rate as the old packs —
+// 30 coins per KSh 50 (0.6 coins per KSh), so a deploy still costs KSh 50.
+const COINS_PER_KSH = 30 / 50;
+function topupAmount() {
+  const el = $('#topup-amount');
+  const v = el ? Number(el.value) : NaN;
+  return Number.isFinite(v) ? Math.floor(v) : NaN;
+}
+function topupCoins(amount) { return Math.floor(amount * COINS_PER_KSH); }
+function refreshTopupPreview() {
+  const el = $('#topup-preview'); if (!el) return;
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5) { el.textContent = 'Enter an amount from KSh 5.'; return; }
+  const coins = topupCoins(amount);
+  const bots = Math.floor(coins / 30);
+  el.textContent = 'You get ' + coins + ' coins' + (bots > 0 ? ' · Deploy ' + bots + (bots === 1 ? ' bot' : ' bots') + ' for 30 days' : '');
+}
 let logsTimer = null;
 let oauthConfigured = { google: false, github: false };
 let pendingOAuthToken = null; // from ?oauth_pending= after an OAuth callback
@@ -591,11 +607,7 @@ async function sendConsoleCommand() {
 async function loadPacks() {
   try {
     const d = await api('/api/coins/packs');
-    $('#packs').innerHTML = d.packs.map((p) => `
-      <div class="bot" onclick="selectPack(${p.coins}, this)" style="cursor:pointer">
-        <div class="row"><h3>${p.coins} Coins ${p.popular ? '· POPULAR' : ''}</h3><b>KSh ${p.priceKsh}</b></div>
-        <p>${p.label}${p.saveKsh ? ' · Save KSh ' + p.saveKsh : ''}</p>
-      </div>`).join('');
+    refreshTopupPreview();
     // Flutterwave button only shows once the backend has its keys.
     const flwCard = $('#flw-card');
     if (flwCard) flwCard.style.display = d.flutterwaveConfigured ? '' : 'none';
@@ -614,7 +626,7 @@ async function loadPacks() {
     // iPay button only shows once the backend has its keys.
     const ipayCard = $('#ipay-card');
     if (ipayCard) ipayCard.style.display = d.ipayConfigured ? '' : 'none';
-  } catch (e) { $('#packs').innerHTML = '<div class="error">' + e.message + '</div>'; }
+  } catch (e) { const m = $('#pay-msg'); if (m) m.innerHTML = '<div class="error">' + e.message + '</div>'; }
 }
 // Flutterwave return: after paying on Flutterwave's page the user lands
 // back here with ?status=&tx_ref=&transaction_id=. Verify server-side
@@ -640,53 +652,45 @@ async function handleFlutterwaveReturn() {
     if (msg) msg.innerHTML = '<div class="error">' + e.message + '</div>';
   }
 }
-// Landing page Coin Packs card — same prices as Purchase Coins, so an admin
-// price change shows up here too (the static text in index.html is only a
-// fallback for when the backend is down).
+// Landing page top-up card — any amount from KSh 5 now, no fixed packs.
 async function loadLandingPacks() {
-  try {
-    const d = await api('/api/coins/packs');
-    if (!d.packs || !d.packs.length) return;
-    const first = d.packs[0];
-    const priceEl = $('#landing-pack-price');
-    if (priceEl) priceEl.innerHTML = 'KSh ' + first.priceKsh + ' <small>for ' + first.coins + ' coins</small>';
-    const listEl = $('#landing-pack-list');
-    if (listEl) listEl.innerHTML = d.packs.slice(1).map((p) =>
-      p.coins + ' coins — KSh ' + p.priceKsh + (p.popular ? ' (Popular)' : '')
-    ).join('<br>') + '<br>Pay with M-Pesa.';
-  } catch (_e) { /* keep the static fallback text */ }
+  const priceEl = $('#landing-pack-price');
+  if (priceEl) priceEl.textContent = 'From KSh 5';
+  const listEl = $('#landing-pack-list');
+  if (listEl) listEl.innerHTML = 'Any amount — KSh 50 = 30 coins.<br>Deploy 1 bot for 30 days.<br>Pay with M-Pesa.';
 }
-window.selectPack = function (coins, el) {
-  selectedPack = coins;
-  $$('#packs .bot').forEach((x) => x.style.borderColor = '#1e293b');
-  el.style.borderColor = '#2ecc71';
-};
+const topupInput = $('#topup-amount');
+if (topupInput) topupInput.addEventListener('input', refreshTopupPreview);
+refreshTopupPreview();
 $('#pay-btn').addEventListener('click', async () => {
   const msg = $('#pay-msg'); msg.innerHTML = '';
-  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
   try {
-    const d = await api('/api/coins/purchase', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone: $('#mpesa-phone').value.trim() }) });
+    const d = await api('/api/coins/purchase', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone: $('#mpesa-phone').value.trim() }) });
     msg.innerHTML = '<div class="success">Order #' + d.orderId + ' saved as pending. ' + (d.mpesa && d.mpesa.message ? d.mpesa.message : '') + '</div>';
   } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
 });
 $('#pay-flw-btn').addEventListener('click', async () => {
   const msg = $('#flw-msg'); msg.innerHTML = '';
-  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
   msg.innerHTML = '<p class="muted">Opening Flutterwave checkout…</p>';
   try {
-    const d = await api('/api/coins/purchase/flutterwave', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack }) });
+    const d = await api('/api/coins/purchase/flutterwave', { method: 'POST', body: JSON.stringify({ amountKsh: amount }) });
     if (d.link) { window.location.href = d.link; return; }
     msg.innerHTML = '<div class="error">' + (d.error || 'Flutterwave did not return a payment link.') + '</div>';
   } catch (e) { msg.innerHTML = '<div class="error">' + e.message + '</div>'; }
 });
 $('#pay-kopo-btn').addEventListener('click', async () => {
   const msg = $('#kopo-msg'); msg.innerHTML = '';
-  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
   const phone = $('#mpesa-phone').value.trim();
   if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
   msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
   try {
-    const d = await api('/api/coins/purchase/kopokopo', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone, firstName: $('#kopo-first').value.trim(), lastName: $('#kopo-last').value.trim() }) });
+    const d = await api('/api/coins/purchase/kopokopo', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone, firstName: $('#kopo-first').value.trim(), lastName: $('#kopo-last').value.trim() }) });
     if (d.error && !d.orderId) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
     if (d.error) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
     msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Waiting for confirmation…</p>';
@@ -714,12 +718,13 @@ $('#pay-kopo-btn').addEventListener('click', async () => {
 });
 $('#pay-inta-btn').addEventListener('click', async () => {
   const msg = $('#inta-msg'); msg.innerHTML = '';
-  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
   const phone = $('#mpesa-phone').value.trim();
   if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
   msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
   try {
-    const d = await api('/api/coins/purchase/intasend', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    const d = await api('/api/coins/purchase/intasend', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone }) });
     msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Waiting for confirmation…</p>';
     // Poll for up to ~2 minutes (the customer has about a minute to enter
     // their PIN); the IntaSend webhook credits the coins even if the buyer
@@ -749,12 +754,13 @@ $('#pay-inta-btn').addEventListener('click', async () => {
 });
 $('#pay-payalo-btn').addEventListener('click', async () => {
   const msg = $('#payalo-msg'); msg.innerHTML = '';
-  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
   const phone = $('#mpesa-phone').value.trim();
   if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
   msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
   try {
-    const d = await api('/api/coins/purchase/payalo', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    const d = await api('/api/coins/purchase/payalo', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone }) });
     msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Confirmation can take a couple of minutes; you can leave this page and your coins will appear once Payalo confirms it.</p>';
     // Payalo asks for at most one status check every 2 minutes, so poll
     // on a 2-minute interval for up to ~10 minutes; the Payalo callback
@@ -782,12 +788,13 @@ $('#pay-payalo-btn').addEventListener('click', async () => {
 
 $('#pay-jambo-btn').addEventListener('click', async () => {
   const msg = $('#jambo-msg'); msg.innerHTML = '';
-  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
   const phone = $('#mpesa-phone').value.trim();
   if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
   msg.innerHTML = '<p class="muted">Opening JamboPay checkout…</p>';
   try {
-    const d = await api('/api/coins/purchase/jambopay', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    const d = await api('/api/coins/purchase/jambopay', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone }) });
     if (d.error && !d.orderId) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
     if (d.error) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
     if (!d.checkoutUrl) { msg.innerHTML = '<div class="error">JamboPay did not return a checkout link.</div>'; return; }
@@ -819,12 +826,13 @@ $('#pay-jambo-btn').addEventListener('click', async () => {
 });
 $('#pay-ipay-btn').addEventListener('click', async () => {
   const msg = $('#ipay-msg'); msg.innerHTML = '';
-  if (!selectedPack) { msg.innerHTML = '<div class="error">Pick a coin pack first.</div>'; return; }
+  const amount = topupAmount();
+  if (!Number.isFinite(amount) || amount < 5 || amount > 100000) { msg.innerHTML = '<div class="error">Enter an amount from KSh 5 to KSh 100,000.</div>'; return; }
   const phone = $('#mpesa-phone').value.trim();
   if (!phone) { msg.innerHTML = '<div class="error">Enter your M-Pesa number above first.</div>'; return; }
   msg.innerHTML = '<p class="muted">Sending STK Push…</p>';
   try {
-    const d = await api('/api/coins/purchase/ipay', { method: 'POST', body: JSON.stringify({ packCoins: selectedPack, phone }) });
+    const d = await api('/api/coins/purchase/ipay', { method: 'POST', body: JSON.stringify({ amountKsh: amount, phone }) });
     if (d.error && !d.orderId) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
     if (d.error) { msg.innerHTML = '<div class="error">' + d.error + '</div>'; return; }
     msg.innerHTML = '<p class="muted">📲 STK Push sent to ' + phone + ' — enter your M-Pesa PIN on your phone. Waiting for confirmation…</p>';
