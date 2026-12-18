@@ -112,4 +112,32 @@ async function initiateStkPush({ orderId, phone, amountKsh }) {
   };
 }
 
-module.exports = { mpesaConfigured, initiateStkPush, getAccessToken };
+// STK Push Query — asks Safaricom for the final result of a push that was
+// already sent (by CheckoutRequestID). Used by the "payment went through
+// but coins didn't come" report flow to verify a payment before crediting.
+async function queryStkPush(checkoutRequestId) {
+  if (!mpesaConfigured()) throw new Error('MPESA_NOT_CONFIGURED');
+  const shortcode = String(process.env.MPESA_SHORTCODE).trim();
+  const passkey = String(process.env.MPESA_PASSKEY).trim();
+  const timestamp = darajaTimestamp();
+  const password = Buffer.from(`${shortcode}${passkey}${timestamp}`).toString('base64');
+  const token = await getAccessToken();
+  const res = await fetch(`${DARAJA_BASE}/mpesa/stkpushquery/v1/query`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      BusinessShortCode: shortcode,
+      Password: password,
+      Timestamp: timestamp,
+      CheckoutRequestID: checkoutRequestId,
+    }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.log(`[MPESA] QUERY FAIL checkout=${checkoutRequestId} status=${res.status} body=${JSON.stringify(body)}`);
+    throw new Error(`MPESA_QUERY_FAILED: ${body.errorMessage || body.ResponseDescription || 'HTTP ' + res.status}`);
+  }
+  return body; // { ResponseCode, ResultCode, ResultDesc, ... }
+}
+
+module.exports = { mpesaConfigured, initiateStkPush, queryStkPush, getAccessToken };
