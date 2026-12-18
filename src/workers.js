@@ -334,6 +334,7 @@ async function pingWorker(worker) {
     db.prepare("UPDATE deployments SET status = 'Stopped' WHERE worker_id = ? AND status = 'Paused'").run(worker.id);
     return { ok: true, health };
   } catch (e) {
+    console.error('[workers] ping failed:', worker.name, worker.base_url, e.message);
     db.prepare("UPDATE workers SET status = 'offline' WHERE id = ?").run(worker.id);
     db.prepare("UPDATE deployments SET status = 'Paused' WHERE worker_id = ? AND status = 'Running'").run(worker.id);
     return { ok: false, error: e.message };
