@@ -1,12 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Varnox Host — Deploy your WhatsApp bots instantly</title>
-<!-- Theme before first paint (Mechon-style: dark is the default; the toggle
-     stores 'varnox-theme' = 'light'/'dark' in localStorage). -->
-<script>try{if(localStorage.getItem('varnox-theme')==='light')document.documentElement.classList.remove('dark')}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
 <!-- API base: leave '' when the backend serves this page itself (normal VPS
      install). If this page is hosted separately (e.g. Vercel at
@@ -32,7 +29,6 @@
     <nav>
       <a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#about">About</a><a href="#contact">Contact</a>
       <button class="btn btn-green" data-nav="login" style="padding:8px 16px">Login</button>
-      <button class="theme-toggle" type="button" aria-label="Toggle colour theme" title="Light theme">☀️</button>
     </nav>
   </div>
   <div class="hero">
@@ -118,7 +114,6 @@
      users log straight in; new users pick a username after OAuth. -->
 <div id="view-login" class="view hidden">
   <div class="auth-wrap">
-    <div style="display:flex;justify-content:flex-end"><button class="theme-toggle" type="button" aria-label="Toggle colour theme" title="Light theme">☀️</button></div>
     <!-- Sign in -->
     <div id="auth-login">
       <p class="auth-eyebrow"><span class="auth-eyebrow-dot"></span>Secure panel access</p>
@@ -241,14 +236,11 @@
         <button class="menu-btn" id="menu-btn" aria-label="Menu">☰</button>
         <div class="logo">🖥️ Varnox <span>Host</span></div>
       </div>
-      <div style="display:flex;gap:10px;align-items:center">
-        <button class="theme-toggle" type="button" aria-label="Toggle colour theme" title="Light theme">☀️</button>
-        <div class="avatar" id="avatar">b</div>
-      </div>
+      <div class="avatar" id="avatar">b</div>
     </header>
 
     <div id="page-overview">
-      <div class="card" style="border-top:2px solid var(--green)">
+      <div class="card" style="border-top:2px solid #1a5c38">
         <h2 id="greeting">🌙 Good evening</h2>
         <p class="muted">Manage your WhatsApp bot hosting from one place.</p>
         <div style="height:14px"></div>
@@ -351,7 +343,7 @@
 
     <div id="page-purchase" class="hidden">
       <h2 style="margin-top:16px">Purchase Coins</h2>
-      <p class="muted">Buy coins to deploy and renew your WhatsApp bots. Balance: <b id="purchase-balance" style="color:var(--text)">0</b> coins. Deploy cost: 30 coins / 30 days.</p>
+      <p class="muted">Buy coins to deploy and renew your WhatsApp bots. Balance: <b id="purchase-balance" style="color:#fff">0</b> coins. Deploy cost: 30 coins / 30 days.</p>
       <div id="packs"></div>
       <div class="card"><label>M-Pesa Number</label>
         <input id="mpesa-phone" placeholder="07XXXXXXXX">
