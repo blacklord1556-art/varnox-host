@@ -198,6 +198,48 @@ router.get('/coins/redemptions', (req, res) => {
   res.json({ redemptions: rows });
 });
 
+// Payment reports — users paste an M-Pesa message when a payment went
+// through but the coins did not land. List them (newest first), credit the
+// coins by hand, or reject. Crediting uses the same rate as top-ups
+// (0.6 coins per KSh — KSh 50 = 30 coins).
+router.get('/coins/payment-reports', (req, res) => {
+  const rows = db.prepare(
+    `SELECT r.id, r.user_id AS userId, r.message, r.mpesa_code AS mpesaCode,
+            r.amount_ksh AS amountKsh, r.status, r.admin_note AS adminNote,
+            r.created_at AS createdAt, u.email AS userEmail,
+            u.username AS userName, u.coins AS userCoins
+     FROM payment_reports r JOIN users u ON u.id = r.user_id
+     ORDER BY r.created_at DESC LIMIT 50`
+  ).all();
+  res.json({ reports: rows });
+});
+
+router.post('/coins/payment-reports/:id/credit', (req, res) => {
+  const report = db.prepare('SELECT * FROM payment_reports WHERE id = ?').get(req.params.id);
+  if (!report) return res.status(404).json({ error: 'Report not found.' });
+  if (report.status !== 'pending') return res.status(400).json({ error: 'Report already ' + report.status + '.' });
+  if (!report.amount_ksh || report.amount_ksh < 1) {
+    return res.status(400).json({ error: 'This report has no amount — credit the coins from Users & Coins instead.' });
+  }
+  const coins = Math.floor(report.amount_ksh * 0.6);
+  db.transaction(() => {
+    db.prepare('UPDATE users SET coins = coins + ? WHERE id = ?').run(coins, report.user_id);
+    db.prepare("UPDATE payment_reports SET status = 'resolved', admin_note = ? WHERE id = ?")
+      .run('Credited ' + coins + ' coins by admin.', report.id);
+  })();
+  res.json({ ok: true, coins });
+});
+
+router.post('/coins/payment-reports/:id/reject', (req, res) => {
+  const report = db.prepare('SELECT * FROM payment_reports WHERE id = ?').get(req.params.id);
+  if (!report) return res.status(404).json({ error: 'Report not found.' });
+  if (report.status !== 'pending') return res.status(400).json({ error: 'Report already ' + report.status + '.' });
+  const note = String((req.body && req.body.note) || '').trim();
+  db.prepare("UPDATE payment_reports SET status = 'rejected', admin_note = ? WHERE id = ?")
+    .run(note || 'Rejected by admin.', report.id);
+  res.json({ ok: true });
+});
+
 function generateCode() {
   const crypto = require('crypto');
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I/O/0/1, to avoid confusion
